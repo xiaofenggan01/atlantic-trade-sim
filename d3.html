@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海峡商路 · D3 管线验证页</title>
+<link rel="stylesheet" href="/fonts/fusion/12px/proportional/index.css">
+<link rel="stylesheet" href="/fonts/wenkai/style.min.css">
+<link rel="stylesheet" href="/fonts/noto/400.css">
+<link rel="stylesheet" href="/fonts/noto/700.css">
+<style>
+:root{
+  --ink:#170d0a; --wood:#30180f; --wood-mid:#4b2717; --wood-lit:#763e25;
+  --parchment:#f6e9d0; --parchment-dim:#e8d5b0; --sky:#47adfc; --gold:#fde1ab;
+  --fg-on-dark:#fde1ab; --fg-dim:#b8a284;
+  --font-ui:'Fusion Pixel 12px Proportional Simplified Chinese',monospace;
+  --font-doc:'LXGW WenKai GB','LXGW WenKai GB Light',serif;
+  --font-num:'Noto Sans SC',sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--fg-on-dark);font-family:var(--font-ui);font-size:12px;
+  padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+h1{font-size:12px;font-weight:400;color:var(--fg-dim);margin:0;letter-spacing:.05em}
+#stage{position:relative;line-height:0;border:3px solid var(--wood-mid);border-radius:2px}
+canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+/* 高清界面层：绝对定位在画布上，字号不随场景缩放 */
+#ui{position:absolute;inset:0;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between}
+.bar{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:6px 10px;background:color-mix(in srgb,var(--wood) 82%,transparent);
+  border-bottom:1px solid var(--wood-mid);pointer-events:auto}
+.bar.bottom{border-bottom:0;border-top:1px solid var(--wood-mid);justify-content:flex-start}
+.bar b{font-weight:400;color:var(--gold)}
+.bar .num{font-family:var(--font-num);font-size:13px}
+.season-open{color:#9fd867}.season-closed{color:#ff9d6b}
+button{font-family:var(--font-ui);font-size:12px;color:var(--fg-on-dark);background:var(--wood-mid);
+  border:1px solid var(--wood-lit);padding:5px 12px;cursor:pointer;pointer-events:auto}
+button:hover{background:var(--wood-lit)}
+#log{position:absolute;left:10px;bottom:44px;max-width:320px;pointer-events:none;
+  background:color-mix(in srgb,var(--wood) 70%,transparent);padding:6px 8px;line-height:1.8;font-size:12px}
+#log div{color:var(--gold)}
+#log div.old{color:var(--fg-dim)}
+/* 文书层：羊皮纸长文，文楷 GB */
+#letter{width:min(680px,100%);background:var(--parchment);color:#3a2a12;font-family:var(--font-doc);
+  font-size:16px;line-height:1.9;padding:20px 24px;border-radius:3px;box-shadow:0 2px 0 #0006}
+#letter h2{font-size:16px;font-weight:400;margin:0 0 4px;color:#7a3c23;letter-spacing:.15em}
+#letter .cover{font-size:13px;color:#8a6a3a;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid #d9c391}
+#letter p{margin:0 0 12px;text-indent:2em}
+#letter .sign{text-align:right;text-indent:0}
+#letter .date{text-align:right;text-indent:0;color:#8a6a3a;font-size:14px}
+/* 表格：思源黑体，数字等宽 */
+#prices{width:min(680px,100%);border-collapse:collapse;font-family:var(--font-num);font-size:13px;background:#f1ead9;color:#3a2a12}
+#prices caption{font-family:var(--font-ui);font-size:12px;color:var(--fg-dim);text-align:left;padding:2px 0;caption-side:top}
+#prices th,#prices td{border:1px solid #d9c391;padding:5px 10px;text-align:left}
+#prices td.n{text-align:right;font-variant-numeric:tabular-nums}
+#prices th{background:var(--parchment-dim)}
+</style>
+</head>
+<body>
+<h1>海峡商路 · D3 管线验证：场景层 640×360 整数缩放，界面层与文书层高清 DOM</h1>
+
+<div id="stage">
+  <canvas id="scene" width="640" height="360"></canvas>
+  <div id="ui">
+    <div class="bar">
+      <span>日期 <b id="date" class="num">—</b></span>
+      <span>金币 <b class="num">1,240</b></span>
+      <span>舱位 <b class="num">4/12</b></span>
+      <span>士气 <b class="num">82</b></span>
+      <span>北海西线 <b id="season" class="num">—</b></span>
+    </div>
+    <div class="bar bottom">
+      <button id="btn-market">市场</button>
+      <button id="btn-book">账簿</button>
+      <button id="btn-sail">出港</button>
+      <button id="btn-rest">休息一日</button>
+    </div>
+    <div id="log"></div>
+  </div>
+</div>
+
+<div id="letter">
+  <h2>书 信</h2>
+  <div class="cover">外封：此信速交，布鲁日水街十四号，范德贝赫收</div>
+  <p>尊敬的范德贝赫阁下，久疏问候，愿阁下账房兴旺。兹告里斯本盐价连涨两周，本港存货尚足四十桶，若阁下有意，请于圣马丁节前遣船来取，运费照旧例记在贵账。</p>
+  <p>又，港中新到一位热那亚代理人，放贷利息开到四成，比行会公价高出一截，谨慎为上。羊毛的事，加莱的秤已在查双包，详情下次信里再写。</p>
+  <p>价目单随后附上。愿上帝与利润同在。</p>
+  <p class="sign">你的仆人　老雅各布</p>
+  <p class="date" id="letter-date">1469 年 3 月 25 日，于布鲁日</p>
+</div>
+
+<table id="prices">
+  <caption>布鲁日本港价目 · 抽样</caption>
+  <thead><tr><th>货物</th><th>本港价</th><th>景气</th><th>还能卖多少</th></tr></thead>
+  <tbody>
+    <tr><td>呢绒</td><td class="n">24.00 镑</td><td>热销</td><td class="n">180 匹</td></tr>
+    <tr><td>葡萄酒</td><td class="n">8.50 镑</td><td>平稳</td><td class="n">64 桶</td></tr>
+    <tr><td>盐</td><td class="n">3.20 镑</td><td>热销</td><td class="n">110 桶</td></tr>
+    <tr><td>比斯开铁</td><td class="n">5.75 镑</td><td>滞销</td><td class="n">26 捆</td></tr>
+  </tbody>
+</table>
+
+<script src="/dist/client.js" type="module"></script>
+</body>
+</html>

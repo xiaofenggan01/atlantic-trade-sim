@@ -1,0 +1,20 @@
+{
+  "name": "atlantic-trade-sim",
+  "version": "0.0.1",
+  "private": true,
+  "description": "中世纪出海贸易网页游戏，确定性内核与资产管线，PRD 见 ../中世纪航海贸易游戏-调研/",
+  "type": "module",
+  "scripts": {
+    "palette": "node scripts/extract-palette.mjs",
+    "selftest": "node src/kernel/selftest.ts"
+  },
+  "dependencies": {
+    "@fontsource/noto-sans-sc": "^5.3.1",
+    "@vp-tw/cjk-web-fonts-fusion-pixel-font": "^0.0.1",
+    "lxgw-wenkai-gb-web": "^1.530.0",
+    "pngjs": "^7.0.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

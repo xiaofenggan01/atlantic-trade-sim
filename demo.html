@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海峡商路 · D5 海面昼夜雨人群验证</title>
+<link rel="stylesheet" href="/fonts/fusion/12px/proportional/index.css">
+<style>
+:root{--ink:#170d0a;--wood:#30180f;--wood-mid:#4b2717;--wood-lit:#763e25;--gold:#fde1ab;--fg-dim:#b8a284}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--gold);font-family:'Fusion Pixel 12px Proportional Simplified Chinese',monospace;
+  font-size:12px;padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+h1{font-size:12px;font-weight:400;color:var(--fg-dim);margin:0}
+#stage{line-height:0;border:3px solid var(--wood-mid)}
+canvas{image-rendering:pixelated;image-rendering:crisp-edges;display:block}
+.bar{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;padding:6px 10px;background:color-mix(in srgb,var(--wood) 82%,transparent);border:1px solid var(--wood-mid)}
+button{font-family:inherit;font-size:12px;color:var(--gold);background:var(--wood-mid);border:1px solid var(--wood-lit);padding:5px 12px;cursor:pointer}
+button:hover{background:var(--wood-lit)}
+.hint{color:var(--fg-dim);line-height:1.8;max-width:680px}
+</style>
+</head>
+<body>
+<h1>海峡商路 · D5 验证：海面两阶波光、昼夜调色、雨丝闪电按已核参数、人群三十人</h1>
+<div class="bar">
+  <span id="clock">—</span>
+  <span id="season">—</span>
+  <span id="fps">—</span>
+  <button id="btn-rain">下雨</button>
+  <button id="btn-speed">加速昼夜</button>
+  <button id="btn-hour">跳到正午</button>
+  <button id="btn-night">跳到深夜</button>
+</div>
+<div id="stage"><canvas id="scene" width="640" height="360"></canvas></div>
+<p class="hint">雨丝整屏十条，倾角 26.6 度，闪电亮 7 帧且两次间隔至少一秒，满足光敏安全阈值，全部出自第二轮 D 线实测参数。天气与闪电走内核天气通道随机数，同种子可复现。人群三十人，程序化小人，走内核市场通道。URL 参数可直达状态：hour=22 深夜，rain=1 下雨。</p>
+<script src="/dist/demo.js" type="module"></script>
+</body>
+</html>

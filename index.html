@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海峡商路 1469</title>
+<link rel="stylesheet" href="/fonts/fusion/12px/proportional/index.css">
+<link rel="stylesheet" href="/fonts/wenkai/style.min.css">
+<link rel="stylesheet" href="/fonts/noto/400.css">
+<link rel="stylesheet" href="/fonts/noto/700.css">
+<style>
+:root{
+  --ink:#170d0a;--wood:#30180f;--wood-mid:#4b2717;--wood-lit:#763e25;
+  --parchment:#f6e9d0;--parchment-dim:#e8d5b0;--gold:#fde1ab;--fg-dim:#b8a284;
+  --good:#9fd867;--bad:#ff9d6b;
+  --font-ui:'Fusion Pixel 12px Proportional Simplified Chinese',monospace;
+  --font-doc:'LXGW WenKai GB',serif;--font-num:'Noto Sans SC',sans-serif;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ink);color:var(--gold);font-family:var(--font-ui);font-size:12px;
+  padding:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+h1{font-size:12px;font-weight:400;color:var(--fg-dim);margin:0;letter-spacing:.08em}
+#stage{position:relative;line-height:0;border:3px solid var(--wood-mid)}
+canvas{image-rendering:pixelated;display:block;width:640px;height:360px}
+#ui{position:absolute;inset:0;pointer-events:none}
+.bar{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;padding:6px 10px;
+  background:color-mix(in srgb,var(--wood) 85%,transparent);pointer-events:auto}
+.bar.top{border-bottom:1px solid var(--wood-mid)}
+.bar.bottom{position:absolute;left:0;right:0;bottom:0;border-top:1px solid var(--wood-mid)}
+.bar b{font-weight:400;color:var(--gold)}
+.num{font-family:var(--font-num);font-size:13px}
+#portLabel{position:absolute;top:44px;right:12px;font-family:var(--font-num);font-size:15px;color:#fff;
+  text-shadow:0 0 3px #000,0 0 3px #000}
+.badge-war{color:var(--bad)}.badge-season{color:var(--good)}.badge-closed{color:var(--bad)}
+#portLabel .flavor{display:block;font-size:11px;color:#e8d5b0;text-shadow:0 0 2px #000;max-width:260px}
+.viewbtns{position:absolute;top:44px;left:12px;pointer-events:auto;display:flex;gap:6px}
+button{font-family:var(--font-ui);font-size:12px;color:var(--gold);background:var(--wood-mid);
+  border:1px solid var(--wood-lit);padding:5px 12px;cursor:pointer;pointer-events:auto}
+button:hover{background:var(--wood-lit)}
+button.small{padding:3px 8px}
+button:disabled{opacity:.4;cursor:default}
+#news{width:640px;max-width:100%;background:color-mix(in srgb,var(--wood) 72%,transparent);
+  padding:6px 10px;line-height:1.8}
+#news div{color:var(--gold)}#news div.old{color:var(--fg-dim)}
+table{border-collapse:collapse;font-family:var(--font-num);font-size:13px;background:#f1ead9;color:#3a2a12;width:min(680px,100%)}
+caption{font-family:var(--font-ui);font-size:12px;color:var(--fg-dim);text-align:left;padding:2px 0;caption-side:top}
+th,td{border:1px solid #d9c391;padding:5px 10px;text-align:left}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+th{background:var(--parchment-dim)}
+td .trend-hot{color:#1a6b2e}td .trend-cold{color:#a4441f}
+.modal{position:fixed;inset:0;background:#000b;display:flex;align-items:center;justify-content:center;z-index:9}
+.card{width:min(560px,92vw);max-height:82vh;overflow:auto;background:var(--parchment);color:#3a2a12;
+  font-family:var(--font-num);font-size:14px;padding:18px 22px;border-radius:3px}
+.card h2{font-family:var(--font-ui);font-size:12px;font-weight:400;color:#7a3c23;margin:0 0 10px;letter-spacing:.1em}
+.card .line{line-height:1.9}
+.card .quote{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #d9c391;
+  border-radius:3px;padding:8px 12px;margin:6px 0;background:#fbf4e2}
+.card .attribution{font-family:var(--font-doc);font-size:15px;border-top:1px dashed #c9b184;margin-top:12px;padding-top:10px;line-height:1.9}
+.card .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.card .eventtext{font-family:var(--font-doc);font-size:15px;line-height:1.9;margin:6px 0 12px}
+.opt{display:block;width:100%;text-align:left;margin:6px 0}
+.dest{display:flex;justify-content:space-between;align-items:center;border:1px solid #d9c391;border-radius:3px;
+  padding:8px 12px;margin:6px 0;background:#fbf4e2}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>海峡商路 1469 · 大西洋沿岸贸易</h1>
+
+<div id="stage">
+  <canvas id="scene" width="640" height="360"></canvas>
+  <div id="ui">
+    <div class="bar top">
+      <span>日期 <b id="date" class="num">—</b></span>
+      <span>港口 <b id="port">—</b></span>
+      <span>现金 <b id="cash" class="num">—</b></span>
+      <span>债 <b id="debt" class="num">0</b></span>
+      <span>舱位 <b id="hold" class="num">—</b></span>
+      <span>口粮 <b id="food" class="num">—</b></span>
+      <span>士气 <b id="morale" class="num">—</b></span>
+      <span id="war-badge">—</span>
+      <span id="season-badge" class="num">—</span>
+    </div>
+    <div id="portLabel"><span id="portName"></span><span class="flavor" id="portFlavor"></span></div>
+    <div class="viewbtns">
+      <button id="btn-view-port" class="small">码头</button>
+      <button id="btn-view-map" class="small">海图</button>
+    </div>
+    <div class="bar bottom">
+      <button id="btn-sail" class="small">出港</button>
+      <button id="btn-rest" class="small">歇一日</button>
+      <button id="btn-office" class="small">账房</button>
+      <button id="btn-ledger" class="small">账本</button>
+      <button id="btn-save" class="small">存档</button>
+      <button id="btn-load" class="small">读档</button>
+      <button id="btn-reset" class="small">新的一局</button>
+    </div>
+  </div>
+</div>
+
+<div id="news"></div>
+
+<table id="market">
+  <caption id="market-cap">本港行情</caption>
+  <thead><tr><th>货物</th><th class="n">本港价</th><th>景气</th><th class="n">还收多少</th><th class="n">舱内</th><th></th></tr></thead>
+  <tbody id="market-rows"></tbody>
+</table>
+
+<div class="modal" id="modal" hidden><div class="card" id="modal-card"></div></div>
+
+<script src="/dist/game.js" type="module"></script>
+</body>
+</html>
