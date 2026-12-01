@@ -6,7 +6,8 @@
   "type": "module",
   "scripts": {
     "palette": "node scripts/extract-palette.mjs",
-    "selftest": "node src/kernel/selftest.ts"
+    "selftest": "node src/kernel/selftest.ts",
+    "build:pages": "node scripts/build-deploy.mjs"
   },
   "dependencies": {
     "@fontsource/noto-sans-sc": "^5.3.1",
