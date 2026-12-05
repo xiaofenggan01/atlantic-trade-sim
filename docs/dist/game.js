@@ -120,6 +120,13 @@ function goodById(id) {
   if (!g) throw new Error("\u672A\u77E5\u8D27\u7269 " + id);
   return g;
 }
+var HOLD_CAP = [12, 18, 26];
+function holdCap(s2) {
+  return HOLD_CAP[s2.shipLevel - 1];
+}
+function cargoUsed(s2) {
+  return GOODS.reduce((n, g) => n + s2.cargo[g.id], 0);
+}
 var EDGES = [
   { a: "bruges", b: "london", days: 2 },
   { a: "bruges", b: "calais", days: 1 },
@@ -181,12 +188,6 @@ function routePath(from, to) {
   if (path[0] !== from) throw new Error("\u65E0\u822A\u8DEF " + from + " \u5230 " + to);
   return path;
 }
-function routeDays(from, to) {
-  const path = routePath(from, to);
-  let total = 0;
-  for (let i = 0; i + 1 < path.length; i++) total += edgeDays(path[i], path[i + 1]);
-  return total;
-}
 function seasonStrict(a, b) {
   return NORTHERN.includes(a) && NORTHERN.includes(b);
 }
@@ -194,6 +195,36 @@ function routeOpen(d, a, b) {
   if (!seasonStrict(a, b)) return true;
   const md = d.month * 100 + d.day;
   return md >= 503 && md <= 914;
+}
+var WINTER_DETOUR_DAYS = 2;
+function planRoute(day, from, to) {
+  const path = routePath(from, to);
+  const legs = [];
+  let offset = 0;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i], b = path[i + 1];
+    const direct = edgeDays(a, b);
+    const closed = seasonStrict(a, b) && !routeOpen(dayToDate(day + offset), a, b);
+    const days = direct + (closed ? WINTER_DETOUR_DAYS : 0);
+    legs.push({ a, b, days, closed });
+    offset += days;
+  }
+  return legs;
+}
+var BILL_PORTS = ["london", "bruges", "bordeaux", "lisbon"];
+var BILL_TERMS = {
+  "bruges|london": 30,
+  "lisbon|london": 90,
+  "bordeaux|london": 60,
+  "bordeaux|bruges": 35,
+  "bruges|lisbon": 41,
+  "bordeaux|lisbon": 36
+};
+function billDays(from, to) {
+  const key = [from, to].sort().join("|");
+  const days = BILL_TERMS[key];
+  if (days === void 0) throw new Error("\u8FD9\u6761\u7EBF\u4E0D\u5F00\u6C47\u7968 " + from + " \u5230 " + to);
+  return days;
 }
 function depthFor(goodId, port) {
   const g = goodById(goodId);
@@ -293,8 +324,8 @@ function cardCtx(s2) {
     food: s2.food,
     morale: s2.morale,
     crew: s2.crew,
-    hold: s2.cargoUsed,
-    holdMax: s2.holdCap,
+    hold: cargoUsed(s2),
+    holdMax: holdCap(s2),
     debt: s2.debt,
     shipLevel: s2.shipLevel,
     agents: Object.keys(s2.agents).length,
@@ -408,9 +439,9 @@ var CARDS = [
     cond: "war === 1 && atWarRoute === 1",
     text: "\u4E00\u6761\u6302\u4E86\u79C1\u63A0\u8BC1\u7684\u8239\u6A2A\u5728\u8239\u5934\u524D\uFF0C\u5BF9\u65B9\u8239\u957F\u558A\u8BDD\u8BF4\u8FD9\u662F\u82F1\u6C49\u6218\u4E89\u7684\u5E74\u6708\uFF0C\u8D27\u8981\u4E48\u7559\u4E0B\uFF0C\u8981\u4E48\u4EBA\u7559\u4E0B\u3002",
     options: [
-      { label: "\u4EA4\u51FA\u4E24\u6210\u8D27", effect: { loseCargoPct: 0.2 }, log: "\u5272\u4E86\u4E24\u6210\u8D27\uFF0C\u8239\u653E\u884C\u4E86\uFF0C\u8D26\u7C3F\u4E0A\u8BB0\u4F5C\u6218\u4E89\u6350\u3002" },
+      { label: "\u4EA4\u51FA\u4E24\u6210\u8D27\u4E0E\u94B1\u67DC", effect: { loseCargoPct: 0.2, loseCashPct: 0.2 }, log: "\u5272\u4E86\u4E24\u6210\u8D27\u548C\u94B1\u67DC\uFF0C\u8239\u653E\u884C\u4E86\uFF0C\u8D26\u7C3F\u4E0A\u8BB0\u4F5C\u6218\u4E89\u6350\u3002" },
       { label: "\u51FA\u793A\u62A5\u590D\u72B6", effect: { morale: 5 }, log: "\u62A5\u590D\u72B6\u4E00\u4EAE\uFF0C\u5BF9\u65B9\u8BA9\u5F00\u4E86\u6C34\u8DEF\u3002\u884C\u4F1A\u6CA1\u767D\u6536\u90A3\u7B14\u94B1\u3002" },
-      { label: "\u786C\u95EF", effect: { loseCargoPct: 0.4, morale: -12 }, log: "\u786C\u95EF\uFF0C\u8D27\u88AB\u622A\u4E86\u5C0F\u534A\uFF0C\u4E24\u4E2A\u4EBA\u6302\u4E86\u5F69\u3002" }
+      { label: "\u786C\u95EF\uFF0C\u8D27\u4E0E\u94B1\u67DC\u5404\u4E22\u56DB\u6210", effect: { loseCargoPct: 0.4, loseCashPct: 0.4, morale: -12 }, log: "\u786C\u95EF\uFF0C\u8D27\u88AB\u622A\u4E86\u5C0F\u534A\uFF0C\u94B1\u67DC\u4E5F\u89C1\u4E86\u5E95\uFF0C\u4E24\u4E2A\u4EBA\u6302\u4E86\u5F69\u3002" }
     ]
   },
   {
@@ -529,7 +560,7 @@ var CARDS = [
     text: "\u5802\u533A\u6267\u4E8B\u9001\u6765\u65BD\u820D\u5355\uFF1A\u672C\u6E2F\u906D\u4E86\u706B\uFF0C\u6559\u4F1A\u4E3A\u65E0\u544A\u4EBA\u5BB6\u52DF\u94B1\uFF0C\u540D\u5F55\u4F1A\u523B\u5728\u5802\u524D\u77F3\u4E0A\u3002",
     options: [
       { label: "\u6350\u5341\u9551", effect: { cash: -10, morale: 8 }, log: "\u6350\u4E86\u3002\u6267\u4E8B\u8BF4\u77F3\u5320\u4F1A\u8865\u4E00\u884C\u4F60\u7684\u540D\u5B57\u3002" },
-      { label: " donate \u5FF5\u5FF5", effect: {}, log: "\u5408\u638C\u9001\u8D70\u4E86\u6267\u4E8B\u3002" }
+      { label: "\u5A49\u62D2", effect: {}, log: "\u5408\u638C\u9001\u8D70\u4E86\u6267\u4E8B\u3002" }
     ]
   },
   {
@@ -541,7 +572,7 @@ var CARDS = [
     cond: "cash >= 150 && agents < 3",
     text: "\u4E00\u4F4D\u8D26\u623F\u5148\u751F\u6C42\u89C1\uFF0C\u81EA\u79F0\u719F\u8C19\u672C\u6E2F\u884C\u60C5\u4E0E\u94B1\u5E84\u95E8\u8DEF\uFF0C\u613F\u505A\u4F60\u7684\u5E38\u4F4F\u4EE3\u7406\uFF0C\u53EA\u6C42\u4E00\u4EFD\u5B89\u5BB6\u94B1\u3002",
     options: [
-      { label: "\u8058\u4E0B\u4EE3\u7406", effect: { cash: -150 }, log: "\u8058\u4E0B\u4E86\u3002\u4ED6\u9012\u6765\u672C\u6E2F\u7684\u884C\u60C5\u6284\u672C\uFF0C\u94B1\u5E84\u7684\u95E8\u4E5F\u5F00\u4E86\u3002" },
+      { label: "\u8058\u4E0B\u4EE3\u7406", effect: { cash: -150, agent: "self" }, log: "\u8058\u4E0B\u4E86\u3002\u4ED6\u9012\u6765\u672C\u6E2F\u7684\u884C\u60C5\u6284\u672C\uFF0C\u94B1\u5E84\u7684\u95E8\u4E5F\u5F00\u4E86\u3002" },
       { label: "\u5A49\u62D2", effect: {}, log: "\u5A49\u62D2\u4E86\u3002\u8D26\u623F\u5148\u751F\u97A0\u4E86\u4E00\u8EAC\uFF0C\u53BB\u4E86\u522B\u7684\u5546\u884C\u3002" }
     ]
   },
@@ -593,7 +624,7 @@ var CARDS = [
     priority: 99,
     cooldown: 0,
     once: true,
-    cond: "year === 1474 && month >= 6 && war === 1",
+    cond: "year === 1474 && month >= 6",
     text: "\u6761\u7EA6\u7B7E\u4E86\u3002\u6C49\u8428\u7684\u7279\u6743\u8FDE\u672C\u5E26\u5229\u5168\u56DE\u6765\u4E86\uFF0C\u4F26\u6566\u94A2\u9662\u7684\u4EA7\u6743\u767D\u7EB8\u9ED1\u5B57\u3002\u6D77\u5CE1\u4E0A\u7684\u79C1\u63A0\u8239\u4E00\u591C\u4E4B\u95F4\u6210\u4E86\u5546\u8239\u3002",
     options: [
       { label: "\u5E86\u795D\u548C\u5E73", effect: { morale: 10, shock: { port: "london", good: "cloth", amt: 0.1 } }, log: "\u949F\u58F0\u54CD\u4E86\u4E00\u591C\u3002\u7269\u4EF7\u677E\u4E86\u53E3\u6C14\uFF0C\u8D26\u7C3F\u7FFB\u5F00\u4E86\u65B0\u9875\u3002" }
@@ -640,13 +671,17 @@ function applyShock(s2, shock) {
 }
 
 // src/sim/game.ts
-var HOLD_CAP = [12, 18, 26];
 var UPGRADE_COST = [0, 300, 900];
 var AGENT_COST = 150;
 var LOAN_MAX = 80;
 var LOAN_FACTOR = 1.3;
 var WAGES_PER_CREW = 1.5;
 var FOOD_PER_DAY = 0.1 * 4;
+var BILL_FEE = 0.02;
+var STORM_CASH_LOSS = 0.1;
+var PARTNER_SINGLE_MAX = 200;
+var PARTNER_BILATERAL_MAX = 100;
+var PARTNER_TERM_DAYS = 180;
 var START_CASH = 120;
 function premOf(goodId, port) {
   const g = goodById(goodId);
@@ -682,7 +717,9 @@ function newGame(seed = "1469-atlantic-1") {
     loan: null,
     agents: {},
     reprisal: false,
-    partnerFund: 0,
+    agentCash: {},
+    bills: [],
+    partner: null,
     warActive: true,
     atWarRoute: false,
     seasonOpen: true,
@@ -694,11 +731,32 @@ function newGame(seed = "1469-atlantic-1") {
     gameOver: ""
   };
 }
-function holdCap(s2) {
-  return HOLD_CAP[s2.shipLevel - 1];
+function agentBalance(s2, port) {
+  return s2.agentCash?.[port] ?? 0;
 }
-function cargoUsed(s2) {
-  return GOODS.reduce((n, g) => n + s2.cargo[g.id], 0);
+function spendable(s2) {
+  return fr.add(s2.cash, agentBalance(s2, s2.port));
+}
+function pay(s2, amount) {
+  s2.cash = fr.sub(s2.cash, amount);
+  const bal = agentBalance(s2, s2.port);
+  if (s2.cash < 0 && bal > 0) {
+    const take = Math.min(bal, -s2.cash);
+    s2.cash = fr.add(s2.cash, take);
+    s2.agentCash[s2.port] = fr.sub(bal, take);
+  }
+}
+function settleBills(s2, onDue) {
+  if (!s2.bills || s2.bills.length === 0) return;
+  const left = [];
+  for (const b of s2.bills) {
+    if (s2.day >= b.dueDay) {
+      if (!s2.agentCash) s2.agentCash = {};
+      s2.agentCash[b.to] = fr.add(agentBalance(s2, b.to), b.amount);
+      if (onDue) onDue(b);
+    } else left.push(b);
+  }
+  s2.bills = left;
 }
 function chan(s2, name, run) {
   const r = makeChannelRng(s2.seed, name);
@@ -730,6 +788,7 @@ function priceOf(s2, port, goodId) {
 function driftOf(s2, port, goodId) {
   const p = s2.prices[port][goodId];
   const drift = fr.mul(F.sin(fr.add(fr.div(s2.day, 34), p.phase)), 0.12);
+  return fr.add(drift, p.pressure);
 }
 function regenWorld(s2) {
   for (const p of PORTS) {
@@ -744,7 +803,7 @@ function regenWorld(s2) {
 function quotesFor(s2, port, goodId) {
   const base = priceOf(s2, port, goodId);
   const space = holdCap(s2) - cargoUsed(s2);
-  const affordable = Math.floor(fr.div(s2.cash, base));
+  const affordable = Math.floor(fr.div(spendable(s2), base));
   const want = Math.min(holdCap(s2) - cargoUsed(s2), space, affordable);
   const mk = (qty, disc) => {
     const up = fr.mul(base, fr.mul(Math.max(0.5, fr.add(1, Math.min(0.35, fr.mul(0.02, qty)))), disc));
@@ -754,16 +813,16 @@ function quotesFor(s2, port, goodId) {
 }
 function buy(s2, port, goodId, choice) {
   const q = quotesFor(s2, port, goodId)[Math.max(0, Math.min(2, choice))];
-  if (!q || q.qty <= 0 || q.total > s2.cash) return { qty: 0, spent: 0 };
-  s2.cash = fr.sub(s2.cash, q.total);
+  if (!q || q.qty <= 0 || q.total > spendable(s2)) return { qty: 0, spent: 0 };
+  pay(s2, q.total);
   s2.cargo[goodId] += q.qty;
   s2.totals.bought = fr.add(s2.totals.bought, q.total);
   const st = s2.prices[port][goodId];
   st.pressure = Math.max(-0.35, Math.min(0.2, st.pressure + 0.05 * q.qty));
   return { qty: q.qty, spent: q.total };
 }
-function sell(s2, port, goodId) {
-  const qty = s2.cargo[goodId];
+function sell(s2, port, goodId, want) {
+  const qty = Math.min(s2.cargo[goodId], want ?? s2.cargo[goodId]);
   if (qty <= 0) return { qty: 0, accepted: 0, revenue: 0 };
   const base = priceOf(s2, port, goodId);
   const eff = fr.mul(base, Math.max(0.5, fr.add(1, -fr.mul(0.015, qty))));
@@ -774,19 +833,22 @@ function sell(s2, port, goodId) {
   if (rejected > 0) revenue = fr.add(revenue, fr.mul(fr.mul(eff, 0.7), rejected));
   s2.cash = fr.add(s2.cash, revenue);
   s2.totals.sales = fr.add(s2.totals.sales, revenue);
-  s2.cargo[goodId] = 0;
+  s2.cargo[goodId] -= qty;
   d.demand = Math.max(0, d.demand - accepted);
   d.pressure = Math.max(-0.35, Math.min(0.35, d.pressure - 0.04 * qty));
   return { qty, accepted, revenue };
 }
 function endDay(s2) {
   s2.day += 1;
+  settleBills(s2);
   syncCalendar(s2);
   regenWorld(s2);
   s2.morale = Math.min(80, s2.morale + 2);
-  s2.cash = fr.sub(s2.cash, 0.2);
+  pay(s2, 0.2);
   checkLoan(s2);
+  const settled = s2.partner && s2.day >= s2.partner.dueDay ? settlePartner(s2, []) : null;
   scheduleEvents(s2);
+  return settled;
 }
 function checkLoan(s2) {
   if (s2.loan && s2.day > s2.loan.dueDay) {
@@ -814,38 +876,102 @@ function takeLoan(s2, amount) {
 function repayLoan(s2) {
   if (!s2.loan) return 0;
   const owed = fr.mul(s2.loan.principal, LOAN_FACTOR);
-  const pay = Math.min(s2.cash, owed);
-  if (pay <= 0) return 0;
-  s2.cash = fr.sub(s2.cash, pay);
-  s2.totals.interest = fr.add(s2.totals.interest, fr.sub(pay, s2.loan.principal));
-  s2.loan = null;
-  return pay;
+  const amount = Math.min(spendable(s2), owed);
+  if (amount <= 0) return 0;
+  const principalPart = fr.div(amount, LOAN_FACTOR);
+  const rest = fr.sub(owed, amount);
+  pay(s2, amount);
+  s2.totals.interest = fr.add(s2.totals.interest, fr.sub(amount, principalPart));
+  s2.loan = rest > 5e-3 ? { principal: fr.div(rest, LOAN_FACTOR), dueDay: s2.loan.dueDay } : null;
+  return amount;
 }
 function hireAgent(s2, port) {
-  if (s2.agents[port] || s2.cash < AGENT_COST) return false;
-  s2.cash = fr.sub(s2.cash, AGENT_COST);
+  if (s2.agents[port] || spendable(s2) < AGENT_COST) return false;
+  pay(s2, AGENT_COST);
   s2.agents[port] = true;
+  return true;
+}
+function deposit(s2, amount) {
+  if (!s2.agents[s2.port] || amount <= 0 || amount > s2.cash) return false;
+  if (!s2.agentCash) s2.agentCash = {};
+  s2.cash = fr.sub(s2.cash, amount);
+  s2.agentCash[s2.port] = fr.add(agentBalance(s2, s2.port), amount);
+  return true;
+}
+function draw(s2, amount) {
+  const bal = agentBalance(s2, s2.port);
+  if (!s2.agents[s2.port] || amount <= 0 || amount > bal) return false;
+  s2.agentCash[s2.port] = fr.sub(bal, amount);
+  s2.cash = fr.add(s2.cash, amount);
   return true;
 }
 function remit(s2, from, to, amount) {
   if (!s2.agents[from] || !s2.agents[to]) return 0;
-  const fee = fr.mul(amount, 0.02);
-  s2.cash = fr.sub(s2.cash, fee);
-  return fr.sub(amount, fee);
+  if (from === to || !BILL_PORTS.includes(from) || !BILL_PORTS.includes(to)) return 0;
+  if (amount <= 0 || amount > agentBalance(s2, from)) return 0;
+  const net = fr.sub(amount, fr.mul(amount, BILL_FEE));
+  s2.agentCash[from] = fr.sub(agentBalance(s2, from), amount);
+  if (!s2.bills) s2.bills = [];
+  s2.bills.push({ from, to, amount: net, dueDay: s2.day + billDays(from, to) });
+  return net;
+}
+function takePartner(s2, kind) {
+  if (s2.partner) return 0;
+  let capital;
+  if (kind === "single") {
+    capital = Math.min(Math.floor(netWorth(s2)), PARTNER_SINGLE_MAX);
+    if (capital < 20) return 0;
+    s2.cash = fr.add(s2.cash, capital);
+  } else {
+    const mine = Math.min(Math.floor(s2.cash), PARTNER_BILATERAL_MAX);
+    if (mine < 20) return 0;
+    capital = mine * 2;
+    s2.cash = fr.add(s2.cash, capital);
+  }
+  s2.partner = { kind, home: s2.port, capital, startWorth: netWorth(s2), dueDay: s2.day + PARTNER_TERM_DAYS };
+  return capital;
+}
+function settlePartner(s2, lines) {
+  const p = s2.partner;
+  if (!p || s2.port !== p.home && s2.day < p.dueDay) return null;
+  const profitNow = () => fr.sub(netWorth(s2), p.startWorth);
+  const dueOf = (profit2) => {
+    const share = profit2 > 0 ? p.kind === "single" ? 0.75 : 0.5 : p.kind === "single" ? 1 : 2 / 3;
+    return Math.max(0, fr.add(p.capital, fr.mul(share, profit2)));
+  };
+  let profit = profitNow();
+  let amount = dueOf(profit);
+  const byPrice = [...GOODS].sort((a, b) => fr.sub(priceOf(s2, s2.port, b.id), priceOf(s2, s2.port, a.id)));
+  for (let guard = 0; spendable(s2) < amount && guard < 60; guard++) {
+    const g = byPrice.find((x) => s2.cargo[x.id] > 0);
+    if (!g) break;
+    const need = Math.max(1, Math.ceil(fr.div(fr.sub(amount, spendable(s2)), priceOf(s2, s2.port, g.id))));
+    const r = sell(s2, s2.port, g.id, Math.min(s2.cargo[g.id], need));
+    lines.push(`\u7ED3\u7B97\u5356\u8D27\uFF1A${g.name} ${r.qty} ${g.unit}\uFF0C\u5F97 ${r.revenue.toFixed(2)} \u9551\u3002`);
+    profit = profitNow();
+    amount = dueOf(profit);
+  }
+  const paid = Math.min(amount, Math.max(0, spendable(s2)));
+  pay(s2, paid);
+  const short = fr.sub(amount, paid);
+  if (short > 0) s2.debt = fr.add(s2.debt, short);
+  s2.partner = null;
+  lines.push(`\u5EB7\u5B5F\u8FBE\u7ED3\u7B97\uFF1A\u822A\u6B21${profit >= 0 ? "\u76C8\u5229" : "\u4E8F\u635F"} ${Math.abs(profit).toFixed(2)} \u9551\uFF0C\u4ED8\u5750\u5546 ${paid.toFixed(2)} \u9551` + (short > 0 ? `\uFF0C\u6B20 ${short.toFixed(2)} \u9551\u8BB0\u5165\u884C\u4F1A\u6B20\u6B3E\u3002` : "\u3002"));
+  return { capital: p.capital, profit, paid, short };
 }
 function upgradeShip(s2) {
   if (s2.shipLevel >= 3) return false;
   const cost = UPGRADE_COST[s2.shipLevel];
-  if (s2.cash < cost) return false;
+  if (spendable(s2) < cost) return false;
   if (s2.port !== "bruges" && s2.port !== "london" && s2.port !== "bristol") return false;
-  s2.cash = fr.sub(s2.cash, cost);
+  pay(s2, cost);
   s2.shipLevel = s2.shipLevel + 1;
   return true;
 }
 function buyReprisal(s2) {
-  if (!s2.warActive || s2.reprisal || s2.cash < 25) return false;
+  if (!s2.warActive || s2.reprisal || spendable(s2) < 25) return false;
   if (!isEngland(s2.port)) return false;
-  s2.cash = fr.sub(s2.cash, 25);
+  pay(s2, 25);
   s2.reprisal = true;
   return true;
 }
@@ -863,6 +989,7 @@ function scheduleEvents(s2) {
     if (drawn >= 2) break;
     if (s2.fired[card.id] && card.once) continue;
     if ((s2.cooldowns[card.id] ?? 0) > 0) continue;
+    if (card.options.some((o) => o.effect.agent === "self") && s2.agents[s2.port]) continue;
     let ok = false;
     try {
       ok = evalCond(card.cond, ctx2);
@@ -882,7 +1009,16 @@ function answerCard(s2, cardId, optionIdx) {
   if (!card || idx < 0) return "";
   const opt = card.options[Math.max(0, Math.min(card.options.length - 1, optionIdx))];
   const e = opt.effect;
-  if (e.cash) s2.cash = fr.add(s2.cash, e.cash);
+  const hireSelf = e.agent === "self" && !s2.agents[s2.port];
+  if (e.cash && (e.agent !== "self" || hireSelf)) {
+    if (e.cash > 0) s2.cash = fr.add(s2.cash, e.cash);
+    else pay(s2, -e.cash);
+  }
+  if (e.loseCashPct && s2.cash > 0) {
+    const lost = fr.mul(s2.cash, e.loseCashPct);
+    s2.cash = fr.sub(s2.cash, lost);
+    s2.totals.lossValue = fr.add(s2.totals.lossValue, lost);
+  }
   if (e.morale) s2.morale = Math.max(0, Math.min(100, s2.morale + e.morale));
   if (e.food) s2.food += e.food;
   if (e.debt) s2.debt = fr.add(s2.debt, e.debt);
@@ -898,8 +1034,9 @@ function answerCard(s2, cardId, optionIdx) {
     }
   }
   if (e.shock) applyShock(s2, e.shock);
+  if (hireSelf) s2.agents[s2.port] = true;
   s2.pendingCards.splice(idx, 1);
-  return opt.log;
+  return e.agent === "self" && !hireSelf ? "\u672C\u6E2F\u5DF2\u6709\u4EE3\u7406\uFF0C\u8D26\u623F\u5148\u751F\u53E6\u8C0B\u9AD8\u5C31\u3002" : opt.log;
 }
 function sailTo(s2, dest) {
   const from = s2.port;
@@ -916,42 +1053,42 @@ function sailTo(s2, dest) {
       taxArrive: 0,
       wages: 0,
       foodCost: 0,
+      cashLost: 0,
       losses: [],
       cards: [],
       blocked: true
     };
   }
-  const path = routePath(from, dest);
+  const plan = planRoute(s2.day, from, dest);
   const lines = [];
   const losses = [];
   let sailed = 0;
   let taxDepart = 0;
+  let taxArrive = 0;
+  let wages = 0;
+  let cashLost = 0;
+  let settled = null;
   if (from !== dest && s2.cargo.wool > 0 && isEngland(from)) {
     taxDepart = fr.mul(WOOL_DEPART_ENGLAND, s2.cargo.wool);
     lines.push(`\u79BB\u6E2F\uFF1A\u7F8A\u6BDB ${s2.cargo.wool} \u888B\u7F34\u51FA\u53E3\u7A0E ${taxDepart.toFixed(2)} \u9551\uFF0C\u884C\u89C4\u5982\u6B64\u3002`);
-    s2.cash = fr.sub(s2.cash, taxDepart);
+    pay(s2, taxDepart);
     s2.totals.taxPaid = fr.add(s2.totals.taxPaid, taxDepart);
   } else {
     lines.push(`\u79BB\u6E2F\uFF1A${portById(from).name}\u3002`);
   }
-  const totalDays = routeDays(from, dest);
+  const totalDays = plan.reduce((n, l) => n + l.days, 0);
   const winter = d0.month >= 10 || d0.month <= 2;
   const foodNeed = s2.crew * (totalDays + 1);
   const foodCost = fr.mul(TAX_FOOD, foodNeed);
-  s2.cash = fr.sub(s2.cash, foodCost);
+  pay(s2, foodCost);
   s2.food += foodNeed;
   s2.atWarRoute = s2.warActive && (isEngland(from) || isEngland(dest));
-  for (let leg = 0; leg + 1 < path.length; leg++) {
-    const a = path[leg], b = path[leg + 1];
-    const legDays = routeDays(a, b);
-    const strictClosed = seasonStrict(a, b) && !routeOpen(dayToDate(s2.day), a, b);
-    if (strictClosed) {
-      lines.push(`\u9014\u7ECF ${portById(a).name} \u5916\u6D77\uFF1A\u5C01\u822A\u6BB5\uFF0C\u7ED5\u884C\u5916\u7EBF\u3002`);
-      continue;
-    }
-    for (let d = 0; d < legDays; d++) {
+  for (const leg of plan) {
+    if (leg.closed) lines.push(`\u9014\u7ECF ${portById(leg.a).name} \u5916\u6D77\uFF1A\u5C01\u822A\u6BB5\uFF0C\u7ED5\u884C\u5916\u7EBF\uFF0C\u591A\u8D70 ${WINTER_DETOUR_DAYS} \u5929\u3002`);
+    for (let d = 0; d < leg.days; d++) {
       sailed += 1;
       s2.day += 1;
+      settleBills(s2, (b) => lines.push(`\u7B2C ${sailed} \u5929\uFF1A\u6C47\u7968\u5230\u671F\uFF0C${portById(b.to).name}\u4EE3\u7406\u5165\u8D26 ${b.amount.toFixed(2)} \u9551\u3002`));
       regenWorld(s2);
       s2.food = Math.max(0, s2.food - s2.crew);
       if (s2.food <= 0) {
@@ -961,7 +1098,7 @@ function sailTo(s2, dest) {
       const roll = chan(s2, "weather", (r) => r.next());
       if (roll < 0.5) scheduleVoyageCards(s2);
       const w = chan(s2, "weather", (r) => r.next());
-      const stormP = (winter && !seasonStrict(a, b) ? 0.16 : 0.08) + (s2.morale < 40 ? 0.04 : 0);
+      const stormP = (winter && (!seasonStrict(leg.a, leg.b) || leg.closed) ? 0.16 : 0.08) + (s2.morale < 40 ? 0.04 : 0);
       if (w < stormP) {
         const hit = GOODS.filter((g) => s2.cargo[g.id] > 0);
         if (hit.length > 0) {
@@ -971,33 +1108,31 @@ function sailTo(s2, dest) {
           s2.cargo[g.id] -= qty;
           s2.totals.lossValue = fr.add(s2.totals.lossValue, value);
           losses.push({ good: g.id, name: g.name, unit: g.unit, qty, value });
-          lines.push(`\u7B2C ${sailed} \u5929\uFF1A\u98CE\u66B4\uFF0C${g.name} \u629B\u4E86 ${qty} ${g.unit}\u3002`);
+          const lost = s2.cash > 0 ? fr.mul(s2.cash, STORM_CASH_LOSS) : 0;
+          if (lost > 0) {
+            s2.cash = fr.sub(s2.cash, lost);
+            cashLost = fr.add(cashLost, lost);
+            s2.totals.lossValue = fr.add(s2.totals.lossValue, lost);
+          }
+          lines.push(`\u7B2C ${sailed} \u5929\uFF1A\u98CE\u66B4\uFF0C${g.name} \u629B\u4E86 ${qty} ${g.unit}` + (lost > 0 ? `\uFF0C\u94B1\u67DC\u91CC\u5C11\u4E86 ${lost.toFixed(2)} \u9551\u3002` : "\u3002"));
         } else lines.push(`\u7B2C ${sailed} \u5929\uFF1A\u98CE\u66B4\uFF0C\u7A7A\u8239\u71AC\u4E86\u8FC7\u53BB\u3002`);
       } else if (w > 0.9) lines.push(`\u7B2C ${sailed} \u5929\uFF1A\u987A\u98CE\u3002`);
       else lines.push(`\u7B2C ${sailed} \u5929\uFF1A\u65E0\u4E8B\u3002`);
     }
   }
+  s2.port = dest;
   {
-    const wages = fr.mul(WAGES_PER_CREW, s2.crew);
-    s2.cash = fr.sub(s2.cash, wages);
+    wages = fr.mul(WAGES_PER_CREW, s2.crew);
+    pay(s2, wages);
     s2.totals.wages = fr.add(s2.totals.wages, wages);
     lines.push(`\u62B5\u6E2F\uFF1A${portById(dest).name}\u3002\u5DE5\u8D44 ${wages.toFixed(2)} \u9551\u3002`);
     let cargoValue = 0;
     for (const g of GOODS) cargoValue = fr.add(cargoValue, fr.mul(priceOf(s2, dest, g.id), s2.cargo[g.id]));
-    const taxArrive = fr.mul(cargoValue, importRate(dest));
+    taxArrive = fr.mul(cargoValue, importRate(dest));
     if (taxArrive > 0) {
-      s2.cash = fr.sub(s2.cash, taxArrive);
+      pay(s2, taxArrive);
       s2.totals.taxPaid = fr.add(s2.totals.taxPaid, taxArrive);
       lines.push(`\u8FDB\u6E2F\u7A0E ${taxArrive.toFixed(2)} \u9551\u3002`);
-    }
-    if (s2.partnerFund > 0) {
-      const gross = s2.totals.sales;
-      const share = gross > s2.partnerFund ? fr.mul(fr.sub(gross, s2.partnerFund), 0.75) : 0;
-      if (share > 0) {
-        s2.cash = fr.sub(s2.cash, share);
-        lines.push(`\u5EB7\u5B5F\u8FBE\u6E05\u7B97\uFF1A\u6295\u8D44\u65B9\u5206\u8D70 ${share.toFixed(2)} \u9551\u3002`);
-      } else lines.push("\u5EB7\u5B5F\u8FBE\u6E05\u7B97\uFF1A\u8FD9\u8D9F\u4E8F\u4E86\uFF0C\u672C\u91D1\u5F52\u6295\u8D44\u65B9\u62C5\u3002");
-      s2.partnerFund = 0;
     }
     if (s2.cash < -40) {
       for (const g of GOODS) if (s2.cargo[g.id] > 0) {
@@ -1005,9 +1140,9 @@ function sailTo(s2, dest) {
       }
       lines.push("\u73B0\u91D1\u89C1\u7EA2\uFF0C\u8D27\u6808\u5F3A\u5236\u6E05\u8231\u6309\u534A\u4EF7\u6298\u4E86\u3002");
     }
+    settled = settlePartner(s2, lines);
     lines.push(...losses.map((l) => `\u6D77\u635F ${l.name} ${l.qty} ${l.unit}\uFF0C\u4F30\u503C ${l.value.toFixed(2)} \u9551\u3002`));
   }
-  s2.port = dest;
   syncCalendar(s2);
   return {
     from,
@@ -1015,11 +1150,13 @@ function sailTo(s2, dest) {
     lines,
     daysSailed: sailed,
     taxDepart,
-    taxArrive: 0,
-    wages: 0,
+    taxArrive,
+    wages,
     foodCost,
+    cashLost,
     losses,
     cards: s2.pendingCards.map((c) => ({ id: c.id, name: c.name, text: c.text, options: c.options.map((o) => ({ label: o.label })) })),
+    partner: settled ?? void 0,
     blocked: false
   };
 }
@@ -1030,7 +1167,7 @@ function scheduleVoyageCards(s2) {
 function attribution(s2, report) {
   if (report.daysSailed === 0) return "";
   const costs = [
-    ["\u6D77\u635F", report.losses.reduce((n, l) => n + l.value, 0)],
+    ["\u6D77\u635F", report.losses.reduce((n, l) => n + l.value, 0) + report.cashLost],
     ["\u5173\u7A0E", report.taxDepart + report.taxArrive],
     ["\u5DE5\u8D44\u53E3\u7CAE", report.wages + report.foodCost]
   ];
@@ -1045,8 +1182,10 @@ function attribution(s2, report) {
   return `\u8FD9\u8D9F\u5F00\u9500\u5E73\u5E73\u3002\u7559\u610F\u884C\u60C5\u7684\u666F\u6C14\u523B\u5EA6\uFF0C\u6EDE\u9500\u65F6\u538B\u8231\u7B49\u4E00\u5929\u518D\u5356\u3002`;
 }
 function netWorth(s2) {
-  let v = s2.cash - s2.debt;
-  for (const g of GOODS) v += priceOf(s2, s2.port, g.id) * s2.cargo[g.id];
+  let v = fr.sub(s2.cash, s2.debt);
+  for (const g of GOODS) v = fr.add(v, fr.mul(priceOf(s2, s2.port, g.id), s2.cargo[g.id]));
+  for (const p of PORTS) v = fr.add(v, agentBalance(s2, p.id));
+  for (const b of s2.bills ?? []) v = fr.add(v, b.amount);
   return v;
 }
 function formatDate(day) {
@@ -1109,6 +1248,41 @@ async function getSave(slot) {
       resolve(null);
     }
   });
+}
+
+// src/client/api.ts
+function makeGameApi(get, set, onChange) {
+  const act = (fn) => {
+    const out = fn(get());
+    onChange();
+    return out;
+  };
+  return {
+    state: () => structuredClone(get()),
+    newGame: (seed) => {
+      const s2 = newGame(seed ?? get().seed);
+      set(s2);
+      onChange();
+      return structuredClone(s2);
+    },
+    buy: (port, goodId, choice) => act((s2) => buy(s2, port, goodId, choice)),
+    sell: (port, goodId) => act((s2) => sell(s2, port, goodId)),
+    sailTo: (dest) => act((s2) => sailTo(s2, dest)),
+    endDay: () => act((s2) => endDay(s2)),
+    answerCard: (cardId, optionIdx) => act((s2) => answerCard(s2, cardId, optionIdx)),
+    takeLoan: (amount) => act((s2) => takeLoan(s2, amount)),
+    repayLoan: () => act((s2) => repayLoan(s2)),
+    hireAgent: (port) => act((s2) => hireAgent(s2, port)),
+    remit: (from, to, amount) => act((s2) => remit(s2, from, to, amount)),
+    upgradeShip: () => act((s2) => upgradeShip(s2)),
+    buyReprisal: () => act((s2) => buyReprisal(s2)),
+    deposit: (amount) => act((s2) => deposit(s2, amount)),
+    draw: (amount) => act((s2) => draw(s2, amount)),
+    takePartner: (kind) => act((s2) => takePartner(s2, kind)),
+    priceOf: (port, goodId) => priceOf(get(), port, goodId),
+    quotesFor: (port, goodId) => quotesFor(get(), port, goodId),
+    netWorth: () => netWorth(get())
+  };
 }
 
 // src/client/game.ts
@@ -1238,14 +1412,17 @@ function showVoyage(report) {
     (card) => card.querySelector("#m-ok")?.addEventListener("click", () => {
       closeModal();
       render();
+      drainCards();
     })
   );
 }
 function openSail() {
   const rows = PORTS.filter((p) => p.id !== s.port).map((p) => {
-    const days = routeDays(s.port, p.id);
+    const legs = planRoute(s.day, s.port, p.id);
+    const days = legs.reduce((n, l) => n + l.days, 0);
+    const detour = legs.some((l) => l.closed);
     const open2 = routeOpen(dayToDate(s.day), s.port, p.id);
-    return `<div class="dest"><span>${p.name} \xB7 \u7EA6 ${days} \u5929${open2 ? "" : " \xB7 \u5C01\u822A"}</span><button data-dest="${p.id}" ${open2 ? "" : "disabled"}>\u53BB${p.name}</button></div>`;
+    return `<div class="dest"><span>${p.name} \xB7 \u7EA6 ${days} \u5929${open2 ? detour ? " \xB7 \u7ED5\u884C\u5916\u7EBF" : "" : " \xB7 \u5C01\u822A"}</span><button data-dest="${p.id}" ${open2 ? "" : "disabled"}>\u53BB${p.name}</button></div>`;
   }).join("");
   showModal(
     `<h2>\u53BB\u54EA\u513F</h2>${rows}<div class="foot"><button id="m-cancel">\u4E0D\u8D70\u4E86</button></div>`,
@@ -1273,7 +1450,7 @@ function doSail(dest) {
   const t0 = performance.now();
   const DUR = Math.min(2600, 600 + path.length * 500);
   const step = (now) => {
-    const t = Math.min(1, (now - t0) / DUR);
+    const t = Math.max(0, Math.min(1, (now - t0) / DUR));
     const seg = Math.min(pts.length - 2, Math.floor(t * (pts.length - 1)));
     const ft = t * (pts.length - 1) - seg;
     const x = pts[seg].x + (pts[seg + 1].x - pts[seg].x) * ft;
@@ -1307,45 +1484,87 @@ function openCards() {
   void def;
 }
 function openOffice() {
+  const loanCap = 80 + Object.keys(s.agents).length * 40;
+  const here = agentBalance(s, s.port);
   const agentRows = PORTS.filter((p) => !s.agents[p.id]).map((p) => `<div class="quote"><span>${p.name}\u7684\u8D26\u623F\u5148\u751F</span><button data-agent="${p.id}">150 \u9551\u8058\u4E0B</button></div>`).join("");
-  const remitRows = Object.keys(s.agents).length >= 2 ? `<div class="line">\u6C47\u7968\uFF1A\u73B0\u91D1\u5728\u672C\u6E2F\u4E0E\u4EE3\u7406\u6E2F\u4E4B\u95F4\u8C03\u8F6C\uFF0C\u62BD 2% \u6C47\u6C34\u3002</div>` : "";
+  const localRows = s.agents[s.port] ? `<h2>\u672C\u6E2F\u4EE3\u7406\u8D26 \xB7 ${portById(s.port).name}</h2>
+      <div class="line">\u4EE3\u7406\u8D26\u4E0A ${here.toFixed(2)} \u9551\uFF0C\u4E70\u8D27\u4E0E\u4ED8\u6B3E\u65F6\u81EA\u52A8\u52A8\u7528\uFF1B\u5B58\u5728\u8FD9\u91CC\u7684\u94B1\u5728\u98CE\u66B4\u4E0E\u79C1\u63A0\u91CC\u4E0D\u53D7\u635F\u3002</div>
+      <div class="quote"><span>\u624B\u5934 ${s.cash.toFixed(2)} \u9551</span><span>
+        <button data-deposit="all" ${s.cash > 0 ? "" : "disabled"}>\u5168\u5B58</button>
+        <button data-deposit="half" ${s.cash > 0 ? "" : "disabled"}>\u5B58\u4E00\u534A</button>
+        <button data-draw="all" ${here > 0 ? "" : "disabled"}>\u5168\u63D0</button>
+        <button data-draw="half" ${here > 0 ? "" : "disabled"}>\u63D0\u4E00\u534A</button></span></div>` : "";
+  const remitRows = BILL_PORTS.filter((p) => s.agents[p] && agentBalance(s, p) > 0).flatMap((from) => BILL_PORTS.filter((to) => to !== from && s.agents[to]).map((to) => {
+    const bal = agentBalance(s, from);
+    return `<div class="quote"><span>${portById(from).name}\u6C47\u5F80${portById(to).name}\uFF1A${bal.toFixed(2)} \u9551\u5230\u8D26 ${(bal * (1 - BILL_FEE)).toFixed(2)} \u9551\uFF0C${billDays(from, to)} \u5929\u540E</span><span>
+        <button data-remit="${to}" data-from="${from}" data-part="all">\u5168\u6C47</button>
+        <button data-remit="${to}" data-from="${from}" data-part="half">\u6C47\u4E00\u534A</button></span></div>`;
+  })).join("");
+  const billRows = (s.bills ?? []).length ? `<div class="line">\u5728\u9014\u6C47\u7968\uFF1A${s.bills.map((b) => `${portById(b.from).name}\u5230${portById(b.to).name} ${b.amount.toFixed(2)} \u9551\uFF0C${formatDate(b.dueDay)} \u5230\u671F`).join("\uFF1B")}\u3002</div>` : "";
+  const singleCap = Math.min(Math.floor(netWorth(s)), PARTNER_SINGLE_MAX);
+  const mineCap = Math.min(Math.floor(s.cash), PARTNER_BILATERAL_MAX);
+  const partnerRows = s.partner ? `<div class="line">\u4E0E${portById(s.partner.home).name}\u5750\u5546\u7684${s.partner.kind === "single" ? "\u5355\u8FB9" : "\u53CC\u8FB9"}\u5EB7\u5B5F\u8FBE\u672A\u7ED3\u7B97\uFF1A\u5750\u5546\u51FA\u8D44 ${s.partner.capital.toFixed(2)} \u9551\uFF0C\u8FD4\u822A${portById(s.partner.home).name}\u5373\u7ED3\u7B97\uFF1B${formatDate(s.partner.dueDay)} \u4ECD\u672A\u8FD4\u822A\uFF0C\u5230\u6E2F\u5373\u6E05\u7B97\u3002</div>` : `<h2>\u5EB7\u5B5F\u8FBE \xB7 \u672C\u6E2F\u5750\u5546</h2>
+      <div class="quote"><span>\u5355\u8FB9\uFF1A\u5750\u5546\u51FA\u5168\u8D44\uFF0C\u5206\u5229\u6DA6\u56DB\u5206\u4E4B\u4E09\uFF0C\u4E8F\u635F\u5750\u5546\u72EC\u62C5</span><button data-partner="single" ${singleCap >= 20 ? "" : "disabled"}>\u8981 ${singleCap} \u9551</button></div>
+      <div class="quote"><span>\u53CC\u8FB9\uFF1A\u4F60\u51FA\u4E09\u5206\u4E4B\u4E00\u3001\u5750\u5546\u51FA\u4E09\u5206\u4E4B\u4E8C\uFF0C\u5229\u6DA6\u5BF9\u534A\uFF0C\u4E8F\u635F\u6309\u51FA\u8D44\u6BD4\u4F8B</span><button data-partner="bilateral" ${mineCap >= 20 ? "" : "disabled"}>\u4F60\u51FA ${mineCap} \u9551</button></div>`;
   const shipRow = s.shipLevel < 3 && ["bruges", "london", "bristol"].includes(s.port) ? `<div class="quote"><span>\u6362\u5927\u8239\uFF08\u8231\u4F4D ${holdCap(s)} \u81F3 ${[12, 18, 26][s.shipLevel]}\uFF09</span><button id="m-upgrade">${[0, 300, 900][s.shipLevel]} \u9551</button></div>` : "";
   const reprisalRow = s.warActive && isEngland(s.port) && !s.reprisal ? `<div class="quote"><span>\u62A5\u590D\u72B6\uFF1A\u6218\u4E89\u5E74\u6708\u53EF\u5408\u6CD5\u6263\u62BC\u5BF9\u65B9\u8239\u8D27</span><button id="m-reprisal">25 \u9551</button></div>` : "";
   showModal(
     `<h2>\u8D26\u623F</h2>
-    <div class="line">\u73B0\u91D1 ${s.cash.toFixed(2)} \u9551 \xB7 \u503A\u52A1 ${s.debt.toFixed(2)} \u9551</div>
-    ${s.loan ? `<div class="line">\u6D77\u8D37 ${s.loan.principal.toFixed(2)} \u9551\u5728\u8EAB\uFF0C${formatDate(s.loan.dueDay)} \u524D\u987B\u8FD8 ${s.totals.interest >= 0 ? (s.loan.principal * 1.3).toFixed(2) : ""} \u9551\u3002</div>
-      <div class="quote"><span>\u8FD8\u8D37</span><button id="m-repay">\u8FD8 ${Math.min(s.cash, s.loan.principal * 1.3).toFixed(2)} \u9551</button></div>` : `<div class="quote"><span>\u6D77\u8D37\u81F3\u591A ${80 + Object.keys(s.agents).length * 40} \u9551\uFF0C90 \u5929\u540E\u8FD8\u672C 130%\uFF0C\u6C89\u8239\u4E0D\u8FD8\u3002</span>
-        <button id="m-loan">\u501F ${Math.min(80 + Object.keys(s.agents).length * 40, 80)}</button></div>`}
+    <div class="line">\u624B\u5934\u73B0\u91D1 ${s.cash.toFixed(2)} \u9551 \xB7 \u672C\u6E2F\u53EF\u52A8\u7528 ${spendable(s).toFixed(2)} \u9551 \xB7 \u503A\u52A1 ${s.debt.toFixed(2)} \u9551</div>
+    ${s.loan ? `<div class="line">\u6D77\u8D37 ${s.loan.principal.toFixed(2)} \u9551\u5728\u8EAB\uFF0C${formatDate(s.loan.dueDay)} \u524D\u987B\u8FD8 ${(s.loan.principal * 1.3).toFixed(2)} \u9551\u3002</div>
+      <div class="quote"><span>\u8FD8\u8D37</span><button id="m-repay">\u8FD8 ${Math.min(spendable(s), s.loan.principal * 1.3).toFixed(2)} \u9551</button></div>` : `<div class="quote"><span>\u6D77\u8D37\u81F3\u591A ${loanCap} \u9551\uFF0C90 \u5929\u540E\u8FD8\u672C 130%\uFF0C\u6C89\u8239\u4E0D\u8FD8\u3002</span>
+        <button id="m-loan">\u501F ${loanCap}</button></div>`}
     ${shipRow}${reprisalRow}
-    ${remitRows}${agentRows ? `<h2>\u8058\u4EE3\u7406 \xB7 150 \u9551\u4E00\u4F4D</h2>${agentRows}` : ""}
+    ${localRows}
+    ${remitRows ? `<h2>\u6C47\u7968 \xB7 \u6C47\u6C34 ${Math.round(BILL_FEE * 100)}%</h2>${remitRows}` : ""}${billRows}
+    ${partnerRows}
+    ${agentRows ? `<h2>\u8058\u4EE3\u7406 \xB7 150 \u9551\u4E00\u4F4D</h2>${agentRows}` : ""}
     <div class="foot"><button id="m-cancel">\u79BB\u5F00</button></div>`,
     (elc) => {
+      const again = (msg) => {
+        log(msg);
+        render();
+        openOffice();
+      };
+      const dataset = (btn) => btn.dataset;
       elc.querySelector("#m-cancel")?.addEventListener("click", closeModal);
       elc.querySelector("#m-loan")?.addEventListener("click", () => {
-        takeLoan(s, 80);
-        closeModal();
-        render();
+        again(takeLoan(s, loanCap) ? `\u501F\u4E86 ${loanCap} \u9551\u6D77\u8D37\u3002` : "\u73B0\u5728\u501F\u4E0D\u4E86\u3002");
       });
       elc.querySelector("#m-repay")?.addEventListener("click", () => {
-        repayLoan(s);
-        closeModal();
-        render();
+        const paid = repayLoan(s);
+        again(paid > 0 ? `\u8FD8\u4E86 ${paid.toFixed(2)} \u9551\u6D77\u8D37\u3002` : "\u6CA1\u6709\u53EF\u8FD8\u7684\u94B1\u3002");
       });
       elc.querySelector("#m-upgrade")?.addEventListener("click", () => {
-        upgradeShip(s);
-        closeModal();
-        render();
+        again(upgradeShip(s) ? "\u6362\u4E86\u5927\u8239\u3002" : "\u6362\u4E0D\u4E86\u3002");
       });
       elc.querySelector("#m-reprisal")?.addEventListener("click", () => {
-        buyReprisal(s);
-        closeModal();
-        render();
+        again(buyReprisal(s) ? "\u62A5\u590D\u72B6\u5230\u624B\u3002" : "\u4E70\u4E0D\u4E86\u3002");
       });
       elc.querySelectorAll("[data-agent]").forEach((btn) => btn.addEventListener("click", () => {
-        hireAgent(s, btn.dataset.agent);
-        closeModal();
-        render();
+        const p = dataset(btn).agent;
+        again(hireAgent(s, p) ? `\u8058\u4E0B\u4E86${portById(p).name}\u7684\u8D26\u623F\u5148\u751F\u3002` : "\u8058\u4E0D\u4E86\u3002");
+      }));
+      elc.querySelectorAll("[data-deposit]").forEach((btn) => btn.addEventListener("click", () => {
+        const amt = dataset(btn).deposit === "all" ? s.cash : s.cash / 2;
+        again(deposit(s, amt) ? `\u5B58\u4E86 ${amt.toFixed(2)} \u9551\u8FDB\u672C\u6E2F\u4EE3\u7406\u8D26\u3002` : "\u5B58\u4E0D\u4E86\u3002");
+      }));
+      elc.querySelectorAll("[data-draw]").forEach((btn) => btn.addEventListener("click", () => {
+        const amt = dataset(btn).draw === "all" ? here : here / 2;
+        again(draw(s, amt) ? `\u4ECE\u672C\u6E2F\u4EE3\u7406\u8D26\u63D0\u4E86 ${amt.toFixed(2)} \u9551\u3002` : "\u63D0\u4E0D\u4E86\u3002");
+      }));
+      elc.querySelectorAll("[data-remit]").forEach((btn) => btn.addEventListener("click", () => {
+        const d = dataset(btn);
+        const from = d.from, to = d.remit;
+        const bal = agentBalance(s, from);
+        const amt = d.part === "all" ? bal : bal / 2;
+        const net = remit(s, from, to, amt);
+        again(net > 0 ? `\u6C47\u7968\u5F00\u51FA\uFF1A${amt.toFixed(2)} \u9551\u4ECE${portById(from).name}\u62E8\u5F80${portById(to).name}\uFF0C\u5230\u8D26 ${net.toFixed(2)} \u9551\u3002` : "\u8FD9\u5F20\u6C47\u7968\u5F00\u4E0D\u4E86\u3002");
+      }));
+      elc.querySelectorAll("[data-partner]").forEach((btn) => btn.addEventListener("click", () => {
+        const kind = dataset(btn).partner;
+        const cap = takePartner(s, kind);
+        again(cap > 0 ? `\u4E0E\u672C\u6E2F\u5750\u5546\u7B7E\u4E86${kind === "single" ? "\u5355\u8FB9" : "\u53CC\u8FB9"}\u5EB7\u5B5F\u8FBE\uFF0C\u5750\u5546\u51FA\u8D44 ${cap.toFixed(2)} \u9551\u3002` : "\u5750\u5546\u4E0D\u80AF\u7B7E\u3002");
       }));
     }
   );
@@ -1353,11 +1572,17 @@ function openOffice() {
 function openLedger() {
   let cargoValue = 0;
   for (const g of GOODS) cargoValue += priceOf(s, s.port, g.id) * s.cargo[g.id];
+  const deposits = PORTS.map((p) => agentBalance(s, p.id));
+  const depTotal = deposits.reduce((n, x) => n + x, 0);
+  const depText = PORTS.filter((p) => agentBalance(s, p.id) > 0).map((p) => `${p.name} ${agentBalance(s, p.id).toFixed(2)}`).join("\u3001");
+  const billTotal = (s.bills ?? []).reduce((n, b) => n + b.amount, 0);
   showModal(
     `<h2>\u8D26\u672C</h2>
-    <div class="line">\u51C0\u8EAB\u5BB6 = \u73B0\u91D1 ${s.cash.toFixed(2)} + \u8231\u8D27 ${cargoValue.toFixed(2)} \u2212 \u503A ${s.debt.toFixed(2)} = <b>${netWorth(s).toFixed(2)} \u9551</b></div>
-    <div class="line">\u7D2F\u8BA1\uFF1A\u8FDB\u8D27 ${s.totals.bought.toFixed(2)} \xB7 \u5356\u8D27 ${s.totals.sales.toFixed(2)} \xB7 \u5173\u7A0E ${s.totals.taxPaid.toFixed(2)} \xB7 \u5DE5\u8D44 ${s.totals.wages.toFixed(2)} \xB7 \u6D77\u635F ${s.totals.lossValue.toFixed(2)} \xB7 \u6D77\u8D37\u5229\u606F ${s.totals.interest.toFixed(2)}</div>
+    <div class="line">\u51C0\u8EAB\u5BB6 = \u624B\u5934\u73B0\u91D1 ${s.cash.toFixed(2)} + \u4EE3\u7406\u5B58\u6B3E ${depTotal.toFixed(2)} + \u5728\u9014\u6C47\u7968 ${billTotal.toFixed(2)} + \u8231\u8D27 ${cargoValue.toFixed(2)} \u2212 \u503A ${s.debt.toFixed(2)} = <b>${netWorth(s).toFixed(2)} \u9551</b></div>
+    <div class="line">\u4EE3\u7406\u5B58\u6B3E\uFF1A${depText || "\u5C1A\u65E0"}</div>
+    <div class="line">\u7D2F\u8BA1\uFF1A\u8FDB\u8D27 ${s.totals.bought.toFixed(2)} \xB7 \u5356\u8D27 ${s.totals.sales.toFixed(2)} \xB7 \u5173\u7A0E ${s.totals.taxPaid.toFixed(2)} \xB7 \u5DE5\u8D44 ${s.totals.wages.toFixed(2)} \xB7 \u6D77\u635F\u4E0E\u88AB\u52AB ${s.totals.lossValue.toFixed(2)} \xB7 \u6D77\u8D37\u5229\u606F ${s.totals.interest.toFixed(2)}</div>
     <div class="line">\u4EE3\u7406\uFF1A${Object.keys(s.agents).map((p) => portById(p).name).join("\u3001") || "\u5C1A\u65E0"}</div>
+    ${s.partner ? `<div class="line">\u5EB7\u5B5F\u8FBE\uFF1A\u4E0E${portById(s.partner.home).name}\u5750\u5546\u7684${s.partner.kind === "single" ? "\u5355\u8FB9" : "\u53CC\u8FB9"}\u5951\u7EA6\u672A\u7ED3\u7B97\uFF0C\u5750\u5546\u51FA\u8D44 ${s.partner.capital.toFixed(2)} \u9551\u3002</div>` : ""}
     <div class="foot"><button id="m-ok">\u5408\u4E0A</button></div>`,
     (elc) => elc.querySelector("#m-ok")?.addEventListener("click", closeModal)
   );
@@ -1379,9 +1604,9 @@ el("btn-sail").addEventListener("click", () => {
   if (!animating) openSail();
 });
 el("btn-rest").addEventListener("click", () => {
-  endDay(s);
+  const settled = endDay(s);
+  log(settled ? `\u6B47\u4E86\u4E00\u65E5\u3002${portById(s.port).name}\u5750\u5546\u7684\u5EB7\u5B5F\u8FBE\u5230\u671F\u7ED3\u7B97\uFF1A\u822A\u6B21${settled.profit >= 0 ? "\u76C8\u5229" : "\u4E8F\u635F"} ${Math.abs(settled.profit).toFixed(2)} \u9551\uFF0C\u4ED8\u5750\u5546 ${settled.paid.toFixed(2)} \u9551\u3002` : "\u6B47\u4E86\u4E00\u65E5\uFF0C\u5404\u6E2F\u9700\u6C42\u8865\u4E86\u4E9B\u3002");
   drainCards();
-  log("\u6B47\u4E86\u4E00\u65E5\uFF0C\u5404\u6E2F\u9700\u6C42\u8865\u4E86\u4E9B\u3002");
   render();
 });
 el("btn-office").addEventListener("click", openOffice);
@@ -1414,26 +1639,7 @@ el("btn-view-map").addEventListener("click", () => {
 function drainCards() {
   if (s.pendingCards.length > 0) openCards();
 }
-window.__game = {
-  state: () => s,
-  newGame: (seed) => {
-    s = newGame(seed ?? s.seed);
-    render();
-    return s;
-  },
-  buy,
-  sell,
-  sailTo,
-  endDay,
-  answerCard,
-  takeLoan,
-  repayLoan,
-  hireAgent,
-  remit,
-  upgradeShip,
-  buyReprisal,
-  priceOf,
-  quotesFor,
-  netWorth
-};
+window.__game = makeGameApi(() => s, (n) => {
+  s = n;
+}, render);
 var CARDS_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));

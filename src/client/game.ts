@@ -3,10 +3,12 @@
 
 import { newGame, priceOf, driftOf, quotesFor, buy, sell, sailTo, endDay, cargoUsed, answerCard,
   takeLoan, repayLoan, hireAgent, remit, upgradeShip, buyReprisal, attribution, netWorth,
-  formatDate, holdCap, checkLoanSafe } from '../sim/game.ts';
-import { PORTS, GOODS, routePath, routeDays, portById, routeOpen, isEngland } from '../sim/world.ts';
+  formatDate, holdCap, checkLoanSafe, deposit, draw, takePartner, agentBalance, spendable,
+  BILL_FEE, PARTNER_SINGLE_MAX, PARTNER_BILATERAL_MAX } from '../sim/game.ts';
+import { PORTS, GOODS, routePath, planRoute, portById, routeOpen, isEngland, BILL_PORTS, billDays } from '../sim/world.ts';
 import { dayToDate, northSeaSeasonOpen } from '../kernel/clock.ts';
 import { putSave, getSave, exportSave, importSave } from '../sim/save.ts';
+import { makeGameApi } from './api.ts';
 import type { GameState, VoyageReport } from '../sim/game.ts';
 import type { PortId } from '../sim/world.ts';
 
@@ -157,14 +159,16 @@ function showVoyage(report: VoyageReport): void {
     (report.cards.length ? `<div class="line">途中有 ${report.cards.length} 件事等着你拿主意。</div>` : '') +
     (attr ? `<div class="attribution">${attr}</div>` : '') +
     `<div class="foot"><button id="m-ok">知道了</button></div>`,
-    (card) => card.querySelector('#m-ok')?.addEventListener('click', () => { closeModal(); render(); }));
+    (card) => card.querySelector('#m-ok')?.addEventListener('click', () => { closeModal(); render(); drainCards(); }));
 }
 
 function openSail(): void {
   const rows = PORTS.filter((p) => p.id !== s.port).map((p) => {
-    const days = routeDays(s.port, p.id);
+    const legs = planRoute(s.day, s.port, p.id);
+    const days = legs.reduce((n, l) => n + l.days, 0);
+    const detour = legs.some((l) => l.closed);
     const open = routeOpen(dayToDate(s.day), s.port, p.id);
-    return `<div class="dest"><span>${p.name} · 约 ${days} 天${open ? '' : ' · 封航'}</span>` +
+    return `<div class="dest"><span>${p.name} · 约 ${days} 天${open ? (detour ? ' · 绕行外线' : '') : ' · 封航'}</span>` +
       `<button data-dest="${p.id}" ${open ? '' : 'disabled'}>去${p.name}</button></div>`;
   }).join('');
   showModal(`<h2>去哪儿</h2>${rows}<div class="foot"><button id="m-cancel">不走了</button></div>`,
@@ -189,7 +193,8 @@ function doSail(dest: PortId): void {
   const t0 = performance.now();
   const DUR = Math.min(2600, 600 + path.length * 500);
   const step = (now: number) => {
-    const t = Math.min(1, (now - t0) / DUR);
+    // rAF 给的时间戳可能早于点击时取的 t0，夹到 0 到 1 之间，否则首帧会算出负的段号并抛错，出港按钮从此卡死
+    const t = Math.max(0, Math.min(1, (now - t0) / DUR));
     const seg = Math.min(pts.length - 2, Math.floor(t * (pts.length - 1)));
     const ft = t * (pts.length - 1) - seg;
     const x = pts[seg].x + (pts[seg + 1].x - pts[seg].x) * ft;
@@ -219,32 +224,88 @@ function openCards(): void {
 }
 
 function openOffice(): void {
+  const loanCap = 80 + Object.keys(s.agents).length * 40;
+  const here = agentBalance(s, s.port);
   const agentRows = PORTS.filter((p) => !s.agents[p.id]).map((p) =>
     `<div class="quote"><span>${p.name}的账房先生</span><button data-agent="${p.id}">150 镑聘下</button></div>`).join('');
-  const remitRows = Object.keys(s.agents).length >= 2
-    ? `<div class="line">汇票：现金在本港与代理港之间调转，抽 2% 汇水。</div>` : '';
+  // 本港代理账：存在这里的钱在风暴与私掠里不受损，买货与付款时自动动用
+  const localRows = s.agents[s.port]
+    ? `<h2>本港代理账 · ${portById(s.port).name}</h2>
+      <div class="line">代理账上 ${here.toFixed(2)} 镑，买货与付款时自动动用；存在这里的钱在风暴与私掠里不受损。</div>
+      <div class="quote"><span>手头 ${s.cash.toFixed(2)} 镑</span><span>
+        <button data-deposit="all" ${s.cash > 0 ? '' : 'disabled'}>全存</button>
+        <button data-deposit="half" ${s.cash > 0 ? '' : 'disabled'}>存一半</button>
+        <button data-draw="all" ${here > 0 ? '' : 'disabled'}>全提</button>
+        <button data-draw="half" ${here > 0 ? '' : 'disabled'}>提一半</button></span></div>`
+    : '';
+  // 汇票：只走四城，两端都要有代理；从有余额的代理港拨到另一个有代理的汇票城
+  const remitRows = BILL_PORTS.filter((p) => s.agents[p] && agentBalance(s, p) > 0).flatMap((from) =>
+    BILL_PORTS.filter((to) => to !== from && s.agents[to]).map((to) => {
+      const bal = agentBalance(s, from);
+      return `<div class="quote"><span>${portById(from).name}汇往${portById(to).name}：${bal.toFixed(2)} 镑到账 ${(bal * (1 - BILL_FEE)).toFixed(2)} 镑，${billDays(from, to)} 天后</span><span>
+        <button data-remit="${to}" data-from="${from}" data-part="all">全汇</button>
+        <button data-remit="${to}" data-from="${from}" data-part="half">汇一半</button></span></div>`;
+    })).join('');
+  const billRows = (s.bills ?? []).length
+    ? `<div class="line">在途汇票：${s.bills.map((b) => `${portById(b.from).name}到${portById(b.to).name} ${b.amount.toFixed(2)} 镑，${formatDate(b.dueDay)} 到期`).join('；')}。</div>` : '';
+  // 康孟达：一契一航，返航到出资港结算
+  const singleCap = Math.min(Math.floor(netWorth(s)), PARTNER_SINGLE_MAX);
+  const mineCap = Math.min(Math.floor(s.cash), PARTNER_BILATERAL_MAX);
+  const partnerRows = s.partner
+    ? `<div class="line">与${portById(s.partner.home).name}坐商的${s.partner.kind === 'single' ? '单边' : '双边'}康孟达未结算：坐商出资 ${s.partner.capital.toFixed(2)} 镑，返航${portById(s.partner.home).name}即结算；${formatDate(s.partner.dueDay)} 仍未返航，到港即清算。</div>`
+    : `<h2>康孟达 · 本港坐商</h2>
+      <div class="quote"><span>单边：坐商出全资，分利润四分之三，亏损坐商独担</span><button data-partner="single" ${singleCap >= 20 ? '' : 'disabled'}>要 ${singleCap} 镑</button></div>
+      <div class="quote"><span>双边：你出三分之一、坐商出三分之二，利润对半，亏损按出资比例</span><button data-partner="bilateral" ${mineCap >= 20 ? '' : 'disabled'}>你出 ${mineCap} 镑</button></div>`;
   const shipRow = s.shipLevel < 3 && ['bruges', 'london', 'bristol'].includes(s.port)
     ? `<div class="quote"><span>换大船（舱位 ${holdCap(s)} 至 ${[12, 18, 26][s.shipLevel]}）</span>` +
       `<button id="m-upgrade">${[0, 300, 900][s.shipLevel]} 镑</button></div>` : '';
   const reprisalRow = s.warActive && isEngland(s.port) && !s.reprisal
     ? `<div class="quote"><span>报复状：战争年月可合法扣押对方船货</span><button id="m-reprisal">25 镑</button></div>` : '';
   showModal(`<h2>账房</h2>
-    <div class="line">现金 ${s.cash.toFixed(2)} 镑 · 债务 ${s.debt.toFixed(2)} 镑</div>
-    ${s.loan ? `<div class="line">海贷 ${s.loan.principal.toFixed(2)} 镑在身，${formatDate(s.loan.dueDay)} 前须还 ${s.totals.interest >= 0 ? (s.loan.principal * 1.3).toFixed(2) : ''} 镑。</div>
-      <div class="quote"><span>还贷</span><button id="m-repay">还 ${Math.min(s.cash, s.loan.principal * 1.3).toFixed(2)} 镑</button></div>`
-      : `<div class="quote"><span>海贷至多 ${80 + Object.keys(s.agents).length * 40} 镑，90 天后还本 130%，沉船不还。</span>
-        <button id="m-loan">借 ${Math.min(80 + Object.keys(s.agents).length * 40, 80)}</button></div>`}
+    <div class="line">手头现金 ${s.cash.toFixed(2)} 镑 · 本港可动用 ${spendable(s).toFixed(2)} 镑 · 债务 ${s.debt.toFixed(2)} 镑</div>
+    ${s.loan ? `<div class="line">海贷 ${s.loan.principal.toFixed(2)} 镑在身，${formatDate(s.loan.dueDay)} 前须还 ${(s.loan.principal * 1.3).toFixed(2)} 镑。</div>
+      <div class="quote"><span>还贷</span><button id="m-repay">还 ${Math.min(spendable(s), s.loan.principal * 1.3).toFixed(2)} 镑</button></div>`
+      : `<div class="quote"><span>海贷至多 ${loanCap} 镑，90 天后还本 130%，沉船不还。</span>
+        <button id="m-loan">借 ${loanCap}</button></div>`}
     ${shipRow}${reprisalRow}
-    ${remitRows}${agentRows ? `<h2>聘代理 · 150 镑一位</h2>${agentRows}` : ''}
+    ${localRows}
+    ${remitRows ? `<h2>汇票 · 汇水 ${Math.round(BILL_FEE * 100)}%</h2>${remitRows}` : ''}${billRows}
+    ${partnerRows}
+    ${agentRows ? `<h2>聘代理 · 150 镑一位</h2>${agentRows}` : ''}
     <div class="foot"><button id="m-cancel">离开</button></div>`,
     (elc) => {
+      // 每个动作做完就地刷新账房，数字当场更新，不必重开
+      const again = (msg: string): void => { log(msg); render(); openOffice(); };
+      const dataset = (btn: Element): DOMStringMap => (btn as HTMLElement).dataset;
       elc.querySelector('#m-cancel')?.addEventListener('click', closeModal);
-      elc.querySelector('#m-loan')?.addEventListener('click', () => { takeLoan(s, 80); closeModal(); render(); });
-      elc.querySelector('#m-repay')?.addEventListener('click', () => { repayLoan(s); closeModal(); render(); });
-      elc.querySelector('#m-upgrade')?.addEventListener('click', () => { upgradeShip(s); closeModal(); render(); });
-      elc.querySelector('#m-reprisal')?.addEventListener('click', () => { buyReprisal(s); closeModal(); render(); });
+      elc.querySelector('#m-loan')?.addEventListener('click', () => { again(takeLoan(s, loanCap) ? `借了 ${loanCap} 镑海贷。` : '现在借不了。'); });
+      elc.querySelector('#m-repay')?.addEventListener('click', () => { const paid = repayLoan(s); again(paid > 0 ? `还了 ${paid.toFixed(2)} 镑海贷。` : '没有可还的钱。'); });
+      elc.querySelector('#m-upgrade')?.addEventListener('click', () => { again(upgradeShip(s) ? '换了大船。' : '换不了。'); });
+      elc.querySelector('#m-reprisal')?.addEventListener('click', () => { again(buyReprisal(s) ? '报复状到手。' : '买不了。'); });
       elc.querySelectorAll('[data-agent]').forEach((btn) => btn.addEventListener('click', () => {
-        hireAgent(s, (btn as HTMLElement).dataset.agent as PortId); closeModal(); render();
+        const p = dataset(btn).agent as PortId;
+        again(hireAgent(s, p) ? `聘下了${portById(p).name}的账房先生。` : '聘不了。');
+      }));
+      elc.querySelectorAll('[data-deposit]').forEach((btn) => btn.addEventListener('click', () => {
+        const amt = dataset(btn).deposit === 'all' ? s.cash : s.cash / 2;
+        again(deposit(s, amt) ? `存了 ${amt.toFixed(2)} 镑进本港代理账。` : '存不了。');
+      }));
+      elc.querySelectorAll('[data-draw]').forEach((btn) => btn.addEventListener('click', () => {
+        const amt = dataset(btn).draw === 'all' ? here : here / 2;
+        again(draw(s, amt) ? `从本港代理账提了 ${amt.toFixed(2)} 镑。` : '提不了。');
+      }));
+      elc.querySelectorAll('[data-remit]').forEach((btn) => btn.addEventListener('click', () => {
+        const d = dataset(btn);
+        const from = d.from as PortId, to = d.remit as PortId;
+        const bal = agentBalance(s, from);
+        const amt = d.part === 'all' ? bal : bal / 2;
+        const net = remit(s, from, to, amt);
+        again(net > 0 ? `汇票开出：${amt.toFixed(2)} 镑从${portById(from).name}拨往${portById(to).name}，到账 ${net.toFixed(2)} 镑。` : '这张汇票开不了。');
+      }));
+      elc.querySelectorAll('[data-partner]').forEach((btn) => btn.addEventListener('click', () => {
+        const kind = dataset(btn).partner as 'single' | 'bilateral';
+        const cap = takePartner(s, kind);
+        again(cap > 0 ? `与本港坐商签了${kind === 'single' ? '单边' : '双边'}康孟达，坐商出资 ${cap.toFixed(2)} 镑。` : '坐商不肯签。');
       }));
     });
 }
@@ -252,10 +313,16 @@ function openOffice(): void {
 function openLedger(): void {
   let cargoValue = 0;
   for (const g of GOODS) cargoValue += priceOf(s, s.port, g.id) * s.cargo[g.id];
+  const deposits = PORTS.map((p) => agentBalance(s, p.id));
+  const depTotal = deposits.reduce((n, x) => n + x, 0);
+  const depText = PORTS.filter((p) => agentBalance(s, p.id) > 0).map((p) => `${p.name} ${agentBalance(s, p.id).toFixed(2)}`).join('、');
+  const billTotal = (s.bills ?? []).reduce((n, b) => n + b.amount, 0);
   showModal(`<h2>账本</h2>
-    <div class="line">净身家 = 现金 ${s.cash.toFixed(2)} + 舱货 ${cargoValue.toFixed(2)} − 债 ${s.debt.toFixed(2)} = <b>${netWorth(s).toFixed(2)} 镑</b></div>
-    <div class="line">累计：进货 ${s.totals.bought.toFixed(2)} · 卖货 ${s.totals.sales.toFixed(2)} · 关税 ${s.totals.taxPaid.toFixed(2)} · 工资 ${s.totals.wages.toFixed(2)} · 海损 ${s.totals.lossValue.toFixed(2)} · 海贷利息 ${s.totals.interest.toFixed(2)}</div>
+    <div class="line">净身家 = 手头现金 ${s.cash.toFixed(2)} + 代理存款 ${depTotal.toFixed(2)} + 在途汇票 ${billTotal.toFixed(2)} + 舱货 ${cargoValue.toFixed(2)} − 债 ${s.debt.toFixed(2)} = <b>${netWorth(s).toFixed(2)} 镑</b></div>
+    <div class="line">代理存款：${depText || '尚无'}</div>
+    <div class="line">累计：进货 ${s.totals.bought.toFixed(2)} · 卖货 ${s.totals.sales.toFixed(2)} · 关税 ${s.totals.taxPaid.toFixed(2)} · 工资 ${s.totals.wages.toFixed(2)} · 海损与被劫 ${s.totals.lossValue.toFixed(2)} · 海贷利息 ${s.totals.interest.toFixed(2)}</div>
     <div class="line">代理：${Object.keys(s.agents).map((p) => portById(p as PortId).name).join('、') || '尚无'}</div>
+    ${s.partner ? `<div class="line">康孟达：与${portById(s.partner.home).name}坐商的${s.partner.kind === 'single' ? '单边' : '双边'}契约未结算，坐商出资 ${s.partner.capital.toFixed(2)} 镑。</div>` : ''}
     <div class="foot"><button id="m-ok">合上</button></div>`,
     (elc) => elc.querySelector('#m-ok')?.addEventListener('click', closeModal));
 }
@@ -277,7 +344,14 @@ el('market-rows').addEventListener('click', (ev) => {
   }
 });
 el('btn-sail').addEventListener('click', () => { if (!animating) openSail(); });
-el('btn-rest').addEventListener('click', () => { endDay(s); drainCards(); log('歇了一日，各港需求补了些。'); render(); });
+el('btn-rest').addEventListener('click', () => {
+  const settled = endDay(s);
+  log(settled
+    ? `歇了一日。${portById(s.port).name}坐商的康孟达到期结算：航次${settled.profit >= 0 ? '盈利' : '亏损'} ${Math.abs(settled.profit).toFixed(2)} 镑，付坐商 ${settled.paid.toFixed(2)} 镑。`
+    : '歇了一日，各港需求补了些。');
+  drainCards();
+  render();
+});
 el('btn-office').addEventListener('click', openOffice);
 el('btn-ledger').addEventListener('click', openLedger);
 el('btn-save').addEventListener('click', () => { putSave('manual', s); log('存档落袋。'); });
@@ -296,13 +370,8 @@ function drainCards(): void {
 // 事件卡由日推产生；这里兜底把当天结算漏出的卡接到界面上
 const origRender = render;
 
-// 无头测试与 AI 玩家共用的显式接口
-(window as unknown as Record<string, unknown>).__game = {
-  state: () => s,
-  newGame: (seed?: string) => { s = newGame(seed ?? s.seed); render(); return s; },
-  buy, sell, sailTo, endDay, answerCard, takeLoan, repayLoan, hireAgent, remit, upgradeShip, buyReprisal,
-  priceOf, quotesFor, netWorth,
-};
+// 无头测试与 AI 玩家共用的显式接口，签名见 agent-api.md
+(window as unknown as Record<string, unknown>).__game = makeGameApi(() => s, (n) => { s = n; }, render);
 
 import { CARDS } from '../sim/events.ts';
 const CARDS_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));

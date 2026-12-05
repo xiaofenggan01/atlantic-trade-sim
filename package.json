@@ -1,13 +1,17 @@
 {
   "name": "atlantic-trade-sim",
-  "version": "0.0.1",
+  "version": "0.2.0",
   "private": true,
   "description": "中世纪出海贸易网页游戏，确定性内核与资产管线，PRD 见 ../中世纪航海贸易游戏-调研/",
   "type": "module",
   "scripts": {
     "palette": "node scripts/extract-palette.mjs",
+    "build": "esbuild src/client/game.ts --bundle --format=esm --outfile=dist/game.js && esbuild src/client/main.ts --bundle --format=esm --outfile=dist/client.js && esbuild src/client/demo.ts --bundle --format=esm --outfile=dist/demo.js",
+    "build:pages": "npm run build && node scripts/build-deploy.mjs",
     "selftest": "node src/kernel/selftest.ts",
-    "build:pages": "node scripts/build-deploy.mjs"
+    "test": "node --test tests/test_regression.ts tests/test_api.ts && node src/sim/selftest-world.ts && node src/kernel/selftest.ts",
+    "test:client": "npm run build && node tests/test_client_browser.mjs",
+    "mc": "node src/sim/mc.ts"
   },
   "dependencies": {
     "@fontsource/noto-sans-sc": "^5.3.1",

@@ -1,5 +1,5 @@
 // 世界自测 v2：确定性、战争时间线、事件调度、封航、破产链、无套利。
-// 用法：esbuild 打包后 node 运行，任何一条不过即退出码 1。
+// 用法：node src/sim/selftest-world.ts，任何一条不过即退出码 1。
 
 import { newGame, buy, sell, sailTo, endDay, quotesFor, priceOf, cargoUsed, answerCard, takeLoan, checkLoanSafe, netWorth, formatDate } from './game.ts';
 import { GOODS, routePath, routeDays, routeOpen, seasonStrict } from './world.ts';

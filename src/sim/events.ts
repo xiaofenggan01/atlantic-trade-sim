@@ -3,11 +3,11 @@
 
 import { dayToDate } from '../kernel/clock.ts';
 import type { GameState } from './game.ts';
-import { portById, goodById, PORTS } from './world.ts';
+import { portById, goodById, PORTS, cargoUsed, holdCap } from './world.ts';
 
 export interface CardOption {
   label: string;
-  effect: { cash?: number; morale?: number; food?: number; debt?: number; shock?: { port: string; good: string; amt: number }; loseCargoPct?: number; reprisal?: boolean };
+  effect: { cash?: number; morale?: number; food?: number; debt?: number; shock?: { port: string; good: string; amt: number }; loseCargoPct?: number; loseCashPct?: number; reprisal?: boolean; agent?: 'self' };
   log: string;
 }
 
@@ -71,7 +71,7 @@ export function cardCtx(s: GameState): Ctx {
     year: d.year, month: d.month, mday: d.day,
     port: s.port as unknown as number,
     cash: s.cash, food: s.food, morale: s.morale, crew: s.crew,
-    hold: s.cargoUsed, holdMax: s.holdCap,
+    hold: cargoUsed(s), holdMax: holdCap(s),
     debt: s.debt, shipLevel: s.shipLevel, agents: Object.keys(s.agents).length,
     war: s.warActive ? 1 : 0,
     reprisal: s.reprisal ? 1 : 0,
@@ -137,9 +137,9 @@ export const CARDS: Card[] = [
     cond: 'war === 1 && atWarRoute === 1',
     text: '一条挂了私掠证的船横在船头前，对方船长喊话说这是英汉战争的年月，货要么留下，要么人留下。',
     options: [
-      { label: '交出两成货', effect: { loseCargoPct: 0.2 }, log: '割了两成货，船放行了，账簿上记作战争捐。' },
+      { label: '交出两成货与钱柜', effect: { loseCargoPct: 0.2, loseCashPct: 0.2 }, log: '割了两成货和钱柜，船放行了，账簿上记作战争捐。' },
       { label: '出示报复状', effect: { morale: 5 }, log: '报复状一亮，对方让开了水路。行会没白收那笔钱。' },
-      { label: '硬闯', effect: { loseCargoPct: 0.4, morale: -12 }, log: '硬闯，货被截了小半，两个人挂了彩。' },
+      { label: '硬闯，货与钱柜各丢四成', effect: { loseCargoPct: 0.4, loseCashPct: 0.4, morale: -12 }, log: '硬闯，货被截了小半，钱柜也见了底，两个人挂了彩。' },
     ] },
   { id: 'W02', pool: 'WAR', name: '海上遇到落单的汉萨商船', priority: 92, cooldown: 35,
     cond: 'war === 1 && reprisal === 1',
@@ -203,13 +203,13 @@ export const CARDS: Card[] = [
     text: '堂区执事送来施舍单：本港遭了火，教会为无告人家募钱，名录会刻在堂前石上。',
     options: [
       { label: '捐十镑', effect: { cash: -10, morale: 8 }, log: '捐了。执事说石匠会补一行你的名字。' },
-      { label: ' donate 念念', effect: {}, log: '合掌送走了执事。', },
+      { label: '婉拒', effect: {}, log: '合掌送走了执事。' },
     ] },
   { id: 'P23', pool: 'PORT', name: '代理人的邀约', priority: 72, cooldown: 0,
     cond: 'cash >= 150 && agents < 3',
     text: '一位账房先生求见，自称熟谙本港行情与钱庄门路，愿做你的常住代理，只求一份安家钱。',
     options: [
-      { label: '聘下代理', effect: { cash: -150 }, log: '聘下了。他递来本港的行情抄本，钱庄的门也开了。' },
+      { label: '聘下代理', effect: { cash: -150, agent: 'self' }, log: '聘下了。他递来本港的行情抄本，钱庄的门也开了。' },
       { label: '婉拒', effect: {}, log: '婉拒了。账房先生鞠了一躬，去了别的商行。' },
     ] },
   // ---------- 行情池 ----------
@@ -233,7 +233,7 @@ export const CARDS: Card[] = [
       { label: '不信传闻', effect: {}, log: '不信传闻的人后来多花了钱。' },
     ] },
   { id: 'M04', pool: 'MKT', name: '1474　乌得勒支条约', priority: 99, cooldown: 0, once: true,
-    cond: 'year === 1474 && month >= 6 && war === 1',
+    cond: 'year === 1474 && month >= 6',
     text: '条约签了。汉萨的特权连本带利全回来了，伦敦钢院的产权白纸黑字。海峡上的私掠船一夜之间成了商船。',
     options: [
       { label: '庆祝和平', effect: { morale: 10, shock: { port: 'london', good: 'cloth', amt: 0.1 } }, log: '钟声响了一夜。物价松了口气，账簿翻开了新页。' },

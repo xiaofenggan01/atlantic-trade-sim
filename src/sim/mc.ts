@@ -1,6 +1,6 @@
 // D7 无头跑局：三策略加摆烂基线，各一百局，输出收益分布与反套利体检。
 // 复用 src/sim 的模拟核心，本文件只提供策略与统计，不新增任何机制。
-// 用法：esbuild 打包后 node 执行，报告写 assets/mc-report.json。
+// 用法：node src/sim/mc.ts，报告写 assets/mc-report.json。
 
 import { newGame, buy, sell, sailTo, endDay, quotesFor, priceOf, cargoUsed, answerCard } from './game.ts';
 import { GOODS, PORTS } from './world.ts';

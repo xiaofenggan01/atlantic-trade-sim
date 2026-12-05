@@ -2,6 +2,7 @@
 // 依据：立项决议十港名单、PRD 第五节十五种货与十港画像、决势力立场表。
 // 数值三档标注：已核、转引、推算。未标注的为推算。
 
+import { dayToDate } from '../kernel/clock.ts';
 import type { CalDate } from '../kernel/clock.ts';
 
 export type PortId =
@@ -69,6 +70,16 @@ export function goodById(id: string): GoodDef {
   const g = GOODS.find((x) => x.id === id);
   if (!g) throw new Error('未知货物 ' + id);
   return g;
+}
+
+// 舱位：三级船况对应的舱位件数，升级费用在模拟核心里。
+// 背景：舱位件数被模拟核心与事件条件两处读取，放世界表避免两边互相 import。
+// 设计意图：只认结构形状不认 GameState，事件条件层不依赖模拟核心的模块。
+// 约束：shipLevel 取 1 到 3；cargo 里缺货物的键按 0 计。
+export const HOLD_CAP = [12, 18, 26];
+export function holdCap(s: { shipLevel: number }): number { return HOLD_CAP[s.shipLevel - 1]; }
+export function cargoUsed(s: { cargo: Record<string, number> }): number {
+  return GOODS.reduce((n, g) => n + s.cargo[g.id], 0);
 }
 
 // 航路图：显式邻接，days 为批量推进天数，class 决定航行季口径
@@ -144,6 +155,51 @@ export function routeOpen(d: CalDate, a: PortId, b: PortId): boolean {
   if (!seasonStrict(a, b)) return true;
   const md = d.month * 100 + d.day;
   return md >= 503 && md <= 914;
+}
+
+// 封航期绕行外线的额外天数：北方段冬季改走外海避开封港与近岸浮冰，幅度推算。
+export const WINTER_DETOUR_DAYS = 2;
+
+export interface LegPlan { a: PortId; b: PortId; days: number; closed: boolean }
+
+// 航路计划：按出发日逐段判定封航，封航的北方段改走外线并多花 WINTER_DETOUR_DAYS 天。
+// 背景：出港要按实际天数备口粮，界面要显示真实天数；只看晴好季直线天数会少算绕行。
+// 设计意图：封航判定取「船到这一段那天」而非出发日，航程跨开航日或封航日时不多绕也不漏绕。
+// 约束：各段 days 之和即实际航行天数；routeDays 仍是晴好季直线天数，口径不变。
+export function planRoute(day: number, from: PortId, to: PortId): LegPlan[] {
+  const path = routePath(from, to);
+  const legs: LegPlan[] = [];
+  let offset = 0;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i], b = path[i + 1];
+    const direct = edgeDays(a, b);
+    const closed = seasonStrict(a, b) && !routeOpen(dayToDate(day + offset), a, b);
+    const days = direct + (closed ? WINTER_DETOUR_DAYS : 0);
+    legs.push({ a, b, days, closed });
+    offset += days;
+  }
+  return legs;
+}
+
+// 汇票：首版只做伦敦、布鲁日、波尔多、里斯本四城之间的代理转账（PRD 4.4）。
+// 到期天数：伦敦线出票后 30 天与 90 天并存已核（h04 C10-3，未载对手城）；布鲁日—巴塞罗那见票后 30 天、
+// 邮程 11 到 48 天已核但不在本海域。本海域其余各线按航路天数内插邮程、见票后 30 天，全部标推算。
+export const BILL_PORTS: PortId[] = ['london', 'bruges', 'bordeaux', 'lisbon'];
+const BILL_TERMS: Record<string, number> = {
+  'bruges|london': 30,
+  'lisbon|london': 90,
+  'bordeaux|london': 60,
+  'bordeaux|bruges': 35,
+  'bruges|lisbon': 41,
+  'bordeaux|lisbon': 36,
+};
+
+// 汇票到期天数：四城之外的航线不开票，调用方须先确认两港都在 BILL_PORTS。
+export function billDays(from: PortId, to: PortId): number {
+  const key = [from, to].sort().join('|');
+  const days = BILL_TERMS[key];
+  if (days === undefined) throw new Error('这条线不开汇票 ' + from + ' 到 ' + to);
+  return days;
 }
 
 // 消化深度：产地压价与本地几乎不消化，主销地大盘，中转港中等
